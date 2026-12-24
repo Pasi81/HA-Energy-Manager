@@ -60,6 +60,10 @@ newer serves the integration images from its `brand/` directory; on older
 versions the integration works, but its local logo is not served by Home
 Assistant.
 
+Install a published version in Marketplace rather than the default branch to
+see version numbers instead of commit hashes. Releases are experimental, and
+pre-releases require opting in to pre-release updates.
+
 ## Setup
 
 1. Make sure EOS has generated a current energy-management plan.

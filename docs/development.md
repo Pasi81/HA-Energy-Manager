@@ -21,6 +21,20 @@ the integration in a supported Home Assistant instance and verify the external
 EOS/DLM/device contracts against the actual installation. It has not been
 tested against a live EOS server or physical hardware.
 
+## Publishing
+
+Every regular update must be a published GitHub release, not just a commit or
+tag, so Marketplace can display its version. Increment the integration's
+`manifest.json` version, commit and push it, then push a matching tag such as
+`v0.1.2`. The release workflow checks that the tag matches the manifest
+before publishing. Regular releases remain experimental and do not imply
+completed requirements or hardware validation. Alpha, beta and RC tags are
+published as pre-releases and are offered only when the user opts in.
+
+An installation tracking a branch commit may need to refresh repository
+information and install the released version once to switch to version
+tracking. Do not select the default branch in the version picker.
+
 ## Safety status
 
 The executor is opt-in and dry-run by default. Keep those safeguards until

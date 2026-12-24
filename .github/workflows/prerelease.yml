@@ -1,4 +1,4 @@
-name: Publish beta release
+name: Publish versioned release
 
 on:
   push:
@@ -9,14 +9,21 @@ permissions:
 
 jobs:
   publish:
-    if: contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     steps:
-      - name: Publish tagged beta for HACS
+      - name: Check out the tagged version
+        uses: actions/checkout@v4
+      - name: Check tag and integration version
+        run: python .github/scripts/validate_release.py "$GITHUB_REF_NAME"
+      - name: Publish release for Marketplace
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prerelease+=(--prerelease)
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "HA Energy Manager $GITHUB_REF_NAME" \
-            --notes "Beta for testing. Device execution is opt-in; verify your mappings in dry-run mode first." \
+            --verify-tag "${prerelease[@]}" --title "HA Energy Manager $GITHUB_REF_NAME" \
+            --notes "Experimental integration: not all requirements are implemented or tested on hardware. Execution is opt-in; verify mappings in dry-run mode first." \
             --generate-notes
