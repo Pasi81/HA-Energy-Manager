@@ -1,5 +1,7 @@
 # HA Energy Manager
 
+![HA Energy Manager](custom_components/ha_energy_manager/brand/icon.png)
+
 HA Energy Manager is a Home Assistant custom integration that retrieves
 Akkudoktor EOS plans and can apply explicitly mapped plan instructions to
 Home Assistant entities. Device execution is opt-in and fail-closed; execution
@@ -53,7 +55,10 @@ The executor is not a certified electrical safety system.
 For local development, copy `custom_components/ha_energy_manager` into the
 Home Assistant configuration's `custom_components` directory and restart Home
 Assistant. HACS metadata is included; add this repository as a custom
-integration repository in HACS when publishing it.
+integration repository in HACS when publishing it. Home Assistant 2026.3 and
+newer serves the integration images from its `brand/` directory; on older
+versions the integration works, but its local logo is not served by Home
+Assistant.
 
 ## Setup
 
