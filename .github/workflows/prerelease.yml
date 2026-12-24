@@ -2,13 +2,14 @@ name: Publish beta release
 
 on:
   push:
-    tags: ['v*-beta.*']
+    tags: ['v*']
 
 permissions:
   contents: write
 
 jobs:
   publish:
+    if: contains(github.ref_name, '-beta.')
     runs-on: ubuntu-latest
     steps:
       - name: Publish tagged beta for HACS
@@ -17,4 +18,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --title "HA Energy Manager $GITHUB_REF_NAME" \
+            --notes "Beta for testing. Device execution is opt-in; verify your mappings in dry-run mode first." \
             --generate-notes

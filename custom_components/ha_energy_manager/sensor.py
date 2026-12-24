@@ -25,15 +25,18 @@ async def async_setup_entry(
 ) -> None:
     """Create EOS status sensors."""
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [
-        EOSPlanSensor(coordinator, entry, "plan_id"),
-        EOSPlanSensor(coordinator, entry, "generated_at"),
-        EOSPlanSensor(coordinator, entry, "valid_until"),
-        EOSPlanSensor(coordinator, entry, "instruction_count"),
-        EOSPlanSensor(coordinator, entry, "execution_status"),
-        EOSPlanSensor(coordinator, entry, "last_action"),
-        EOSPlanSensor(coordinator, entry, "last_error"),
-    ]
+    async_add_entities(
+        [
+            EOSPlanSensor(coordinator, entry, "plan_id"),
+            EOSPlanSensor(coordinator, entry, "generated_at"),
+            EOSPlanSensor(coordinator, entry, "valid_until"),
+            EOSPlanSensor(coordinator, entry, "instruction_count"),
+            EOSPlanSensor(coordinator, entry, "execution_status"),
+            EOSPlanSensor(coordinator, entry, "last_action"),
+            EOSPlanSensor(coordinator, entry, "last_error"),
+        ]
+    )
+    storage: list[StorageSensor] = []
     for raw in entry.options.get(CONF_DEVICES, []):
         device = DeviceConfig.from_mapping(raw)
         if not device.fronius:
@@ -43,10 +46,11 @@ async def async_setup_entry(
             (device.fronius.power_entity_id, False),
         ):
             if source:
-                entities.append(
+                storage.append(
                     StorageSensor(entry.entry_id, device, device.fronius, source, soc)
                 )
-    async_add_entities(entities)
+    if storage:
+        async_add_entities(storage, update_before_add=True)
 
 
 class StorageSensor(SensorEntity):
