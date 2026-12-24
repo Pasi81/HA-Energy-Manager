@@ -1,0 +1,182 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit Akkudoktor EOS verbinden",
+        "description": "EOS-Server-URL eingeben. Zur Prüfung der API-Verbindung muss ein aktueller, gültiger Energiemanagementplan vorhanden sein.",
+        "data": {
+          "base_url": "EOS-Server-URL"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Eine gültige HTTP- oder HTTPS-URL ohne Zugangsdaten eingeben.",
+      "cannot_connect": "Verbindung zu EOS fehlgeschlagen.",
+      "invalid_response": "EOS hat keinen gültigen aktuellen Energiemanagementplan zurückgegeben."
+    },
+    "abort": {
+      "already_configured": "Dieser EOS-Server ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HA Energy Manager Einstellungen",
+        "menu_options": {
+          "connection": "EOS-Verbindung",
+          "add_device": "Gerät hinzufügen",
+          "fronius": "Fronius GEN24 / BYD hinzufügen",
+          "edit_device": "Gerät bearbeiten",
+          "remove_device": "Gerät entfernen",
+          "automation": "Ausführungssicherheit",
+          "add_vehicle": "Fahrzeug hinzufügen",
+          "remove_vehicle": "Fahrzeug entfernen",
+          "assign_vehicle": "Fahrzeug einer Wallbox zuordnen"
+        }
+      },
+      "connection": {
+        "title": "EOS-Verbindung",
+        "description": "Änderungen werden vor dem Speichern anhand des aktuellen EOS-Plans geprüft.",
+        "data": {
+          "base_url": "EOS-Server-URL",
+          "request_timeout": "Anfrage-Timeout (Sekunden)",
+          "scan_interval": "Plan-Abfrageintervall (Sekunden)"
+        }
+      },
+      "add_device": {
+        "title": "Gerät konfigurieren",
+        "description": "DLM bedeutet dynamisches Lastmanagement. Eine deaktivierte DLM-Wallbox kannst du ohne Entitäten speichern und später bearbeiten.",
+        "data": {
+          "name": "Gerätename",
+          "device_type": "Gerätetyp",
+          "eos_resource_id": "EOS-Ressourcen-ID",
+          "control_type": "Steuerungsart",
+          "control_entity_id": "Steuerungs-Entität",
+          "dlm_health_entity_id": "DLM-Controllerstatus",
+          "dlm_granted_current_entity_id": "DLM-Freigabestrom-Rückmeldung",
+          "actual_power_entity_id": "Gemessene Wallbox-Leistung",
+          "state_entity_ids": "Erforderliche Status-Entitäten",
+          "operation_modes": "JSON-Zuordnung von EOS-Modus zu Home-Assistant-Option",
+          "control_min": "Minimaler Steuerungswert",
+          "control_max": "Maximaler Steuerungswert",
+          "control_step": "Steuerungsschritt",
+          "control_unit": "Steuerungseinheit",
+          "soc_entity_id": "Batterie-Ladestandssensor",
+          "manual_override_entity_id": "Manuelle Übersteuerungs-Entität",
+          "minimum_reserve_soc": "Mindest-Batteriereserve (%)",
+          "discharge_mode_ids": "Entlade-Modus-IDs",
+          "minimum_on_seconds": "Mindest-Einschaltdauer (Sekunden)",
+          "minimum_off_seconds": "Mindest-Ausschaltdauer (Sekunden)",
+          "enabled": "Gerät für die Planausführung aktivieren"
+        }
+      },
+      "edit_device": {
+        "title": "Gerät bearbeiten",
+        "data": { "device_id": "Gerät" }
+      },
+      "fronius": {
+        "title": "Fronius GEN24 / BYD",
+        "description": "Entitäten kannst du später über „Gerät bearbeiten“ anschließen. Zum Beobachten die Planausführung ausgeschaltet lassen. Zum Aktivieren einen Ladestandssensor und pro EOS-Modus einen Ausgang zuordnen: mode, charge_limit, discharge_limit, grid_charge, grid_discharge oder reserve.",
+        "data": {
+          "name": "Speichername",
+          "eos_resource_id": "EOS-Ressourcen-ID",
+          "soc_entity_id": "Ladestand (%)",
+          "power_entity_id": "Speicherleistung (W oder kW)",
+          "availability_entity_id": "Speicher verfügbar",
+          "mode_entity_id": "Speicherbetriebsart",
+          "charge_limit_entity_id": "PV-Ladelimit",
+          "discharge_limit_entity_id": "Entladelimit",
+          "grid_charge_entity_id": "Netzladeleistung",
+          "grid_discharge_entity_id": "Netzentladeleistung",
+          "reserve_entity_id": "Reserve-Sollwert (%)",
+          "manual_override_entity_id": "Manuelle Übersteuerung",
+          "minimum_reserve_soc": "Mindestreserve (%)",
+          "operation_modes": "EOS-Modi als JSON (output, value, bei Zahlen auch unit)",
+          "enabled": "Speicher für die Planausführung aktivieren"
+        }
+      },
+      "remove_device": {
+        "title": "Gerät entfernen",
+        "data": {
+          "device_id": "Gerät"
+        }
+      },
+      "add_vehicle": {
+        "title": "Fahrzeug hinzufügen",
+        "description": "Fahrzeuge ohne Verfügbarkeitssensor werden an EOS als nicht verfügbar gesendet.",
+        "data": {
+          "vehicle_id": "EOS-Fahrzeug-ID",
+          "name": "Fahrzeugname",
+          "availability_entity_id": "Binärer Sensor für Verfügbarkeit/Anschluss",
+          "departure_datetime": "Abfahrtszeit (ISO 8601 mit Zeitzone)",
+          "charge_start_datetime": "Frühester Ladebeginn (ISO 8601 mit Zeitzone)",
+          "soc_entity_id": "Fahrzeug-Ladestandssensor",
+          "battery_capacity_kwh": "Konfigurierte Batteriekapazität (kWh)",
+          "minimum_soc_percentage": "Mindest-Ladestand (%)",
+          "target_soc_percentage": "Ziel-Ladestand (%)",
+          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste"
+        }
+      },
+      "remove_vehicle": {
+        "title": "Fahrzeug entfernen",
+        "data": {
+          "vehicle_id": "Fahrzeug"
+        }
+      },
+      "assign_vehicle": {
+        "title": "Fahrzeug einer Wallbox zuordnen",
+        "data": {
+          "vehicle_id": "Fahrzeug",
+          "charger_device_id": "DLM-Wallbox oder keine Zuordnung"
+        }
+      },
+      "automation": {
+        "title": "Ausführungssicherheit",
+        "data": {
+          "execution_enabled": "Planausführung aktivieren",
+          "dry_run": "Probelauf (keine Gerätesteuerungsbefehle senden)",
+          "enable_manual_run": "Schaltfläche zum manuellen EOS-Lauf aktivieren"
+        }
+      }
+    },
+    "error": {
+      "invalid_device": "Ressourcen-ID, Entitäten, Grenzwerte und Moduszuordnung prüfen. Aktive Stellwerte erfordern gültige Rückmeldungen. Vor Änderung des Wallbox-Typs die Fahrzeugzuordnung lösen.",
+      "invalid_connection_options": "Timeout und Abfrageintervall müssen gültige ganze Sekundenwerte innerhalb der erlaubten Grenzen sein.",
+      "invalid_vehicle": "Fahrzeug-ID, Ladestand, Verfügbarkeitssensor, Ziel oder Datum/Uhrzeit ist ungültig.",
+      "config_conflict": "Die EOS-Fahrzeugkonfiguration wurde während der Bearbeitung geändert. Bitte erneut lesen und versuchen.",
+      "config_rejected": "EOS hat die Fahrzeugkonfiguration abgelehnt. Fahrzeug-ID und Werte prüfen."
+    },
+    "abort": {
+      "invalid_device": "Das Gerät wurde geändert oder entfernt. Einstellungen erneut öffnen.",
+      "invalid_vehicle_assignment": "Wählen Sie ein eingerichtetes Fahrzeug und eine DLM-Wallbox."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "eos_connection": {
+        "name": "EOS-Verbindung"
+      }
+    },
+    "sensor": {
+      "storage_soc": { "name": "Ladestand" },
+      "storage_power": { "name": "Speicherleistung" },
+      "plan_id": {
+        "name": "EOS-Plan-ID"
+      },
+      "generated_at": {
+        "name": "EOS-Plan erstellt am"
+      },
+      "valid_until": {
+        "name": "EOS-Plan gültig bis"
+      },
+      "instruction_count": {
+        "name": "EOS-Anweisungsanzahl"
+      }
+    },
+    "button": {
+      "run_eos": {
+        "name": "EOS-Optimierung starten"
+      }
+    }
+  }
+}

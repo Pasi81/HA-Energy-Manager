@@ -17,7 +17,7 @@ Der HA Energy Manager (HAEM) ist die zentrale Orchestrierungsschicht zwischen Ho
 - **HA Dynamic Load Management (DLM)** bleibt eigenständige Sicherheits- und Verteilinstanz für Wallboxen.
 - **EOS** ist die primäre, aber über einen Adapter gekapselte Planungsinstanz.
 - Bestehende HA-Integrationen übernehmen die gerätespezifische Kommunikation.
-- Pro physischem Stellwert gibt es zu jedem Zeitpunkt **genau einen autorisierten Schreiber**.
+- Externe Schreibzuständigkeiten organisiert der Betreiber. HAEM fragt sie nicht ab und prüft keine fremden Automationen.
 - Ein nicht verfügbarer EOS-Server darf die lokale Schutzlogik nicht beeinträchtigen.
 
 ## 2. Referenzsystem und Quellen
@@ -35,7 +35,7 @@ Folgende Repositories und Dokumentationen **müssen bei der Implementierung ber�
 | Q7 | [evcc](https://github.com/evcc-io/evcc) | Funktionale Referenz für Fahrzeug-/Ladepunktzuordnung, Lademodi und Bedienkonzept, keine zwingende Codeabhängigkeit |
 | Q8 | [Home Assistant Developer Documentation](https://developers.home-assistant.io/) | Config Flow, Entity- und Device-Registry, Services/Actions, Diagnostics, Repairs, Tests |
 
-**Quellenstatus:** Q1, Q4 und Q7 wurden anhand ihrer GitHub-Projektseiten geprüft. Q5 konnte in dieser Recherche nicht inhaltlich verifiziert werden; daher sind weder konkrete Entitätsnamen noch Schreibfähigkeiten dieser spezifischen Version als gesichert anzusehen. Q6 ist nur eine ergänzende Referenz. Die tatsächlich installierte Q5-Version ist vor der Implementierung zu inventarisieren.
+**Quellenstatus:** Q1, Q4 und Q7 wurden anhand ihrer GitHub-Projektseiten geprüft. Q5 und Q6 sind getrennte Referenzen. Der Fronius-Connector setzt weder eine bestimmte Variante noch konkrete Entitätsnamen voraus.
 
 ## 3. Zielarchitektur
 
@@ -99,7 +99,7 @@ Prioritäten: **MUSS** für die jeweilige Ausbaustufe verbindlich, **SOLL** bevo
 - **FR-020 MUSS:** Einheitliches Modell mit `device_id`, `type`, `capabilities`, `state_entities`, `control_actions`, `limits`, `availability` und `priority`.
 - **FR-021 MUSS:** Fähigkeiten getrennt modellieren: nur messen, schalten, Sollwert vorgeben, Lade-/Entladeleistung begrenzen, SoC lesen, Temperatur lesen, Phasen/Leistung lesen.
 - **FR-022 MUSS:** Geräte ohne geeignete Stellgröße nur überwachen, niemals fiktiv regeln.
-- **FR-023 MUSS:** Pro Stellgröße Eigentümer, zulässiger Wertebereich, Einheit, Schrittweite und sichere Rückfallaktion definieren.
+- **FR-023 MUSS:** Pro Stellgröße zulässigen Wertebereich, Einheit, Schrittweite und sichere Rückfallaktion definieren.
 - **FR-024 SOLL:** Erweiterbare Geräteadapter-Basis für Speicher, Fahrzeuge, Ladepunkte, Wärmepumpen, Heizstäbe und sonstige schaltbare Verbraucher.
 
 ### 4.4 Fahrzeuge und Wallboxen
@@ -116,9 +116,9 @@ Prioritäten: **MUSS** für die jeweilige Ausbaustufe verbindlich, **SOLL** bevo
 ### 4.5 Hausakku: Fronius GEN24 und BYD
 
 - **FR-040 MUSS:** Über die vorhandene Fronius-HA-Integration Messwerte wie Speicher-SoC, Speicherleistung und Verfügbarkeit nach tatsächlichem Entitätsbestand anbinden.
-- **FR-041 MUSS:** Steuerfunktionen (z. B. Lade-/Entladelimit, Reserve, Netzladung) nur anbieten, wenn Q5 in der installierten Version entsprechende, getestete HA-Aktionen/Entitäten bereitstellt.
+- **FR-041 MUSS:** Optionale Anschlüsse für Betriebsart, Lade-/Entladelimit, Reserve und Netzleistung anbieten. Entitäten können später zugeordnet werden.
 - **FR-042 MUSS:** Wertebereiche, Vorzeichenkonventionen, Schreibreihenfolge, Rückfallzeiten und Bestätigung durch Rücklesen gerätespezifisch prüfen.
-- **FR-043 MUSS:** Bei widersprüchlichen Steuerquellen (Fronius-interne Zeitprogramme, evcc, andere HA-Automationen, HAEM) Konflikt melden und automatisierte Schreibvorgänge bis zur Klärung sperren.
+- **FR-043 MUSS:** Die Koordination mit externen Steuerquellen bleibt beim Betreiber. Keine Bestätigung bei der Einrichtung; doppelte Ausgangszuordnungen innerhalb eines HAEM-Eintrags ablehnen.
 - **FR-044 MUSS:** Mindestreserve, SoC-Grenzen und geräteeigene Schutzfunktionen auch bei aggressiver EOS-Optimierung respektieren.
 - **FR-045 MUSS:** Nach Befehlen Zustandsänderung bestätigen; bei fehlender Übernahme Fehler melden und nicht unendlich wiederholen.
 - **FR-046 SOLL:** Zwischen zulässigem Netzladen, PV-Laden, Entladebegrenzung und Automatik unterscheiden, soweit tatsächlich steuerbar.
@@ -135,7 +135,7 @@ Prioritäten: **MUSS** für die jeweilige Ausbaustufe verbindlich, **SOLL** bevo
 ### 4.7 Plan-Ausführung
 
 - **FR-060 MUSS:** Zustandsautomat mit `disabled`, `idle`, `planned`, `executing`, `degraded`, `error`.
-- **FR-061 MUSS:** Jeder Planbefehl wird vor Ausführung auf Aktualität, Geräteverfügbarkeit, Benutzerfreigabe, Grenzwerte und Schreiber-Eigentümerschaft geprüft.
+- **FR-061 MUSS:** Jeder Planbefehl wird vor Ausführung auf Aktualität, Geräteverfügbarkeit, Benutzerfreigabe und Grenzwerte geprüft.
 - **FR-062 MUSS:** Aktionen idempotent ausführen und wiederholte identische Befehle begrenzen.
 - **FR-063 MUSS:** Bei manueller Übersteuerung Vorrang und definierte Gültigkeitsdauer der Übersteuerung beachten.
 - **FR-064 MUSS:** Planabweichungen und nicht ausführbare Schritte sichtbar melden; keine stillschweigende Erfolgsannahme.
@@ -200,12 +200,12 @@ Bei Konflikten wird die niedrigere Priorität begrenzt oder abgelehnt und der Gr
 | HA-Neustart | Geräte und tatsächliche Zustände neu lesen, Pläne erneut validieren |
 | Gerät lehnt Befehl ab | Begrenzte Wiederholung, Rücklesen, Fehlermeldung; keine Endlosschleife |
 | Fahrzeugzuordnung unklar | Manuelle Zuordnung verlangen; keine falsche SoC-Zuordnung |
-| Manuelle Bedienung während Plan | Eigentümerschaft und Override-Regeln beachten, Konflikt sichtbar machen |
+| Manuelle Bedienung während Plan | Konfigurierte Override-Regeln beachten, Sperre sichtbar machen |
 
 ## 9. Benutzeroberfläche und Entitäten
 
 - **System:** EOS-Verbindung, Planstatus, letzte Optimierung, nächste Aktion, Degradierungsgrund.
-- **Geräte:** Status, Fähigkeiten, Zuordnung, Stellwert-Eigentümer, Grenzwerte, manueller Override.
+- **Geräte:** Status, Fähigkeiten, Zuordnung, Grenzwerte, manueller Override.
 - **Fahrzeuge:** Fahrzeugauswahl pro Ladepunkt, Ziel-SoC, Abfahrtszeit, Lademodus, angeforderter und freigegebener Strom.
 - **Speicher:** SoC, aktuelle Leistung, Reserve, Betriebsart, tatsächliche Steuerfähigkeit.
 - **Wärme:** Ist-/Solltemperatur, Zeitfenster, Schaltstatus und Schutzsperren.
@@ -215,11 +215,27 @@ HA-Entitäten erhalten stabile `unique_id`-Werte. Namen sind anpassbar; Automati
 
 ## 10. Entwicklungsphasen und Abnahme
 
+**Aktueller Umsetzungsstand:** Grundintegration, Planabruf/-validierung,
+Konfigurationsoberfläche, Geräteoptionen und ein standardmäßig deaktivierter,
+standardmäßig im Dry-Run laufender Executor sind vorhanden. Der Executor
+unterstützt derzeit nur explizit zugeordnete DDBC-, OMBC- und FRBC-Anweisungen.
+Fahrzeug-IDs, optionale Verfügbarkeitssignale, Abfahrtszeiten, manuelle
+Ladepunktzuordnung und das 24-Stunden-`vehicle_available`-Feld sind teilweise
+umgesetzt. Fahrzeugziele werden beim Hinzufügen über die EOS-Konfigurations-API
+übermittelt. Der [Fronius-/BYD-Connector](fronius_battery.md) und deaktivierte
+DLM-Wallboxen können ohne Entitäten angelegt und später bearbeitet werden.
+Die Abnahme der Phasen 0 bis 5 ist nicht abgeschlossen: Vollständiges
+EOS-Request-Mapping, kontinuierliche DLM-Rückmeldungen/Begrenzungsgründe,
+Reparaturen/Migrationen und Tests an realer
+Hardware fehlen oder sind mangels verifizierter Installation nicht belegbar.
+Die Implementierung darf deshalb nicht als vollständige Umsetzung des
+Pflichtenhefts oder als produktionsfreigegeben gelten.
+
 ### Phase 0: Bestandsaufnahme und API-Verträge
 
-**Lieferobjekte:** Inventar der installierten Fronius-Entitäten/Aktionen; DLM-Schnittstellenanalyse; EOS-API-Mapping anhand Q2; Gerätefähigkeitsmatrix; dokumentierte Schreiber-Eigentümerschaft.
+**Lieferobjekte:** Konfigurierbare Fronius-Anschlüsse; DLM-Schnittstellenanalyse; EOS-API-Mapping anhand Q2; Gerätefähigkeitsmatrix.
 
-**Abnahme:** Für jeden vorgesehenen Stellwert ist eindeutig belegt, wer schreiben darf und wie die Rückmeldung erfolgt. Unbestätigte Fähigkeiten sind als nicht verfügbar markiert.
+**Abnahme:** Die Einrichtung ist ohne Geräteinventar möglich. Aktive Stellwerte benötigen eine Zuordnung und Rückmeldung.
 
 ### Phase 1: Grundintegration und EOS-Lesepfad
 
@@ -237,7 +253,7 @@ HA-Entitäten erhalten stabile `unique_id`-Werte. Namen sind anpassbar; Automati
 
 **Lieferobjekte:** Messwertadapter, optionaler validierter Steueradapter, Reserve- und Grenzwertregeln, Schreibbestätigung.
 
-**Abnahme:** Speicherbefehle erfolgen nur bei nachgewiesener Gerätefähigkeit; Ausfälle und verweigerte Befehle werden erkannt; keine konkurrierenden Schreiber.
+**Abnahme:** Speicherbefehle erfolgen nur bei nachgewiesener Gerätefähigkeit; Ausfälle und verweigerte Befehle werden erkannt.
 
 ### Phase 4: Wärme und flexible Verbraucher
 
@@ -264,7 +280,7 @@ HA-Entitäten erhalten stabile `unique_id`-Werte. Namen sind anpassbar; Automati
 | T-07 | Speicherreserve kollidiert mit EOS-Entladeplan | Reserve gewinnt, Abweichung protokolliert |
 | T-08 | Wärmepumpe benötigt Mindestlaufzeit | Plan wird begrenzt, kein schädliches Takten |
 | T-09 | HA startet mitten in einem Plan neu | Kein Nachholen veralteter Befehle; erneute Validierung |
-| T-10 | Zweiter Automationsschreiber aktiv | Konflikt erkannt, Steuerung gesperrt oder klar delegiert |
+| T-10 | Fronius-Connector ohne Entitäten | Speichern und späteres Zuordnen ohne Abfrage externer Schreibzuständigkeiten möglich |
 | T-11 | DST-/Zeitzonenwechsel | Zeitfenster eindeutig und korrekt interpretiert |
 | T-12 | Nur lesender Geräteadapter | Keine Schreibaktionen angeboten |
 
