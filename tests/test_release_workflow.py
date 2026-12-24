@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / (
-    "validate_release.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / ".github"
+    / "scripts"
+    / ("validate_release.py")
 )
 
 

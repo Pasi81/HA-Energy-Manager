@@ -30,6 +30,7 @@
           "remove_device": "Gerät entfernen",
           "automation": "Ausführungssicherheit",
           "add_vehicle": "Fahrzeug hinzufügen",
+          "edit_vehicle": "Fahrzeug bearbeiten",
           "remove_vehicle": "Fahrzeug entfernen",
           "assign_vehicle": "Fahrzeug einer Wallbox zuordnen"
         }
@@ -103,17 +104,38 @@
       },
       "add_vehicle": {
         "title": "Fahrzeug hinzufügen",
-        "description": "Fahrzeuge ohne Verfügbarkeitssensor werden an EOS als nicht verfügbar gesendet.",
+        "description": "Das Ladeziel ist der Ladestand, den EOS bis zur Abfahrtszeit erreichen soll. Jedes Fahrzeug braucht einen eigenen Ladestandssensor. Abfahrtszeit und Obergrenze sind optional. Fahrzeuge ohne Verfügbarkeitssensor werden an EOS als nicht verfügbar gesendet.",
         "data": {
           "vehicle_id": "EOS-Fahrzeug-ID",
           "name": "Fahrzeugname",
+          "soc_entity_id": "Ladestandssensor dieses Fahrzeugs (%)",
+          "target_soc_percentage": "Ladeziel (%)",
+          "max_soc_percentage": "Obergrenze des Ladestands (%, optional)",
+          "departure_datetime": "Abfahrtszeit (optional)",
+          "charge_start_datetime": "Frühester Ladebeginn (optional)",
           "availability_entity_id": "Binärer Sensor für Verfügbarkeit/Anschluss",
-          "departure_datetime": "Abfahrtszeit (ISO 8601 mit Zeitzone)",
-          "charge_start_datetime": "Frühester Ladebeginn (ISO 8601 mit Zeitzone)",
-          "soc_entity_id": "Fahrzeug-Ladestandssensor",
           "battery_capacity_kwh": "Konfigurierte Batteriekapazität (kWh)",
-          "minimum_soc_percentage": "Mindest-Ladestand (%)",
-          "target_soc_percentage": "Ziel-Ladestand (%)",
+          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste"
+        }
+      },
+      "edit_vehicle": {
+        "title": "Fahrzeug bearbeiten",
+        "data": {
+          "vehicle_id": "Fahrzeug"
+        }
+      },
+      "vehicle_settings": {
+        "title": "Fahrzeugeinstellungen",
+        "description": "Zum Löschen Abfahrtszeit, frühesten Ladebeginn, Obergrenze oder Laderaten leeren. Änderungen werden in die EOS-Fahrzeugeinstellungen übernommen und geprüft. Andere EOS-Einstellungen bleiben erhalten.",
+        "data": {
+          "name": "Fahrzeugname",
+          "soc_entity_id": "Ladestandssensor dieses Fahrzeugs (%)",
+          "target_soc_percentage": "Ladeziel (%)",
+          "max_soc_percentage": "Obergrenze des Ladestands (%, optional)",
+          "departure_datetime": "Abfahrtszeit (optional)",
+          "charge_start_datetime": "Frühester Ladebeginn (optional)",
+          "availability_entity_id": "Binärer Sensor für Verfügbarkeit/Anschluss",
+          "battery_capacity_kwh": "Konfigurierte Batteriekapazität (kWh)",
           "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste"
         }
       },
@@ -142,8 +164,11 @@
     "error": {
       "invalid_device": "Ressourcen-ID, Entitäten, Grenzwerte und Moduszuordnung prüfen. Aktive Stellwerte erfordern gültige Rückmeldungen. Vor Änderung des Wallbox-Typs die Fahrzeugzuordnung lösen.",
       "invalid_connection_options": "Timeout und Abfrageintervall müssen gültige ganze Sekundenwerte innerhalb der erlaubten Grenzen sein.",
-      "invalid_vehicle": "Fahrzeug-ID, Ladestand, Verfügbarkeitssensor, Ziel oder Datum/Uhrzeit ist ungültig.",
-      "config_conflict": "Die EOS-Fahrzeugkonfiguration wurde während der Bearbeitung geändert. Bitte erneut lesen und versuchen.",
+      "invalid_vehicle": "Fahrzeug-ID, Ziel und Obergrenze (ganze Prozent, Ziel nicht über der Obergrenze), Zeitangaben und einen eigenen Ladestandssensor je Fahrzeug in % prüfen.",
+      "departure_in_past": "Die Abfahrtszeit muss in der Zukunft liegen. Zum Löschen das Feld leeren.",
+      "cannot_connect": "Keine Verbindung zu EOS. Es wurde nichts gespeichert.",
+      "invalid_response": "EOS hat die gespeicherten Fahrzeugwerte nicht bestätigt. In Home Assistant wurde nichts gespeichert.",
+      "config_conflict": "Die EOS-Fahrzeugkonfiguration hat sich während der Aktualisierung immer wieder geändert. Bitte erneut versuchen.",
       "config_rejected": "EOS hat die Fahrzeugkonfiguration abgelehnt. Fahrzeug-ID und Werte prüfen."
     },
     "abort": {

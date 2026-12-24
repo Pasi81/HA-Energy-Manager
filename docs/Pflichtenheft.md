@@ -221,8 +221,10 @@ standardmäßig im Dry-Run laufender Executor sind vorhanden. Der Executor
 unterstützt derzeit nur explizit zugeordnete DDBC-, OMBC- und FRBC-Anweisungen.
 Fahrzeug-IDs, optionale Verfügbarkeitssignale, Abfahrtszeiten, manuelle
 Ladepunktzuordnung und das 24-Stunden-`vehicle_available`-Feld sind teilweise
-umgesetzt. Fahrzeugziele werden beim Hinzufügen über die EOS-Konfigurations-API
-übermittelt. Der [Fronius-/BYD-Connector](fronius_battery.md) und deaktivierte
+umgesetzt. Fahrzeugziele (Ladeziel, eigener Ladestandssensor) und die optionale,
+änderbare und löschbare Abfahrtszeit werden beim Hinzufügen und Bearbeiten über
+die EOS-Konfigurations-API zusammengeführt, zurückgelesen und erst danach in
+Home Assistant gespeichert. Der [Fronius-/BYD-Connector](fronius_battery.md) und deaktivierte
 DLM-Wallboxen können ohne Entitäten angelegt und später bearbeitet werden.
 Die Abnahme der Phasen 0 bis 5 ist nicht abgeschlossen: Vollständiges
 EOS-Request-Mapping, kontinuierliche DLM-Rückmeldungen/Begrenzungsgründe,

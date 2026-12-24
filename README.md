@@ -21,9 +21,12 @@ Implemented:
 - Explicit device/resource/entity mappings, bounded controls, state freshness
   checks, manual overrides, battery reserve validation, thermal minimum
   runtime limits and setpoint read-back.
-- Vehicle records with optional availability sensors and timezone-aware
-  departure times; manual assignment to configured DLM wallboxes; EOS receives
-  a 24-slot hourly `vehicle_available` schedule on explicit run requests.
+- Vehicle records with their own SoC sensor and an adjustable charge target,
+  an optional departure time that can be set, changed and deleted, optional
+  availability sensors, and manual assignment to configured DLM wallboxes. Goals
+  are merged into the EOS vehicle settings (other settings are kept) and
+  verified by reading them back; EOS receives a 24-slot hourly
+  `vehicle_available` schedule on explicit run requests.
 - Opt-in executor for DDBC, OMBC and FRBC instructions.
 - Editable [Fronius GEN24 / BYD connector](docs/fronius_battery.md) with
   optional SoC, power, availability, storage mode, limits and reserve.
@@ -74,8 +77,11 @@ pre-releases require opting in to pre-release updates.
    choose `wallbox` and `dlm_current`. Keep execution off to save a draft.
 6. Use **Edit device** to connect or replace entities later. External
    automations are managed by the operator, not scanned or modified here.
-7. Add vehicles and assign them to DLM wallboxes as needed. Saving a vehicle
-   writes its goals and departure to EOS, even when device execution is off.
+7. Add vehicles with **Add vehicle** and change them with **Edit vehicle**: set
+   the charge target and the vehicle's own SoC sensor, and optionally a
+   departure time (clear the field to delete it). Saving writes the goals to
+   EOS first; if EOS does not confirm them nothing is saved here. Assign
+   vehicles to DLM wallboxes as needed.
 8. Enable the manual EOS run button only if you want to request runs from Home
    Assistant.
 

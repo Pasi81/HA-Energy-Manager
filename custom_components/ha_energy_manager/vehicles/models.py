@@ -25,8 +25,8 @@ class VehicleConfig:
     charger_device_id: str | None
     soc_entity_id: str | None
     battery_capacity_kwh: float | None
-    minimum_soc_percentage: float | None
     target_soc_percentage: float | None
+    max_soc_percentage: float | None
     charge_start_datetime: datetime | None
     charge_rates: tuple[float, ...] | None
 
@@ -52,20 +52,24 @@ class VehicleConfig:
         battery_capacity_kwh = _optional_number(value, "battery_capacity_kwh")
         if battery_capacity_kwh is not None and battery_capacity_kwh <= 0:
             raise ConfigurationError("Vehicle capacity must be greater than zero")
-        minimum_soc_percentage = _optional_number(value, "minimum_soc_percentage")
         target_soc_percentage = _optional_number(value, "target_soc_percentage")
+        max_soc_percentage = _optional_number(value, "max_soc_percentage")
         for field, percentage in (
-            ("minimum SoC", minimum_soc_percentage),
             ("target SoC", target_soc_percentage),
+            ("maximum SoC", max_soc_percentage),
         ):
-            if percentage is not None and not 0 <= percentage <= 100:
+            if percentage is None:
+                continue
+            if not 0 <= percentage <= 100:
                 raise ConfigurationError(f"Vehicle {field} must be between 0 and 100")
+            if not percentage.is_integer():
+                raise ConfigurationError(f"Vehicle {field} must be a whole percentage")
         if (
-            minimum_soc_percentage is not None
-            and target_soc_percentage is not None
-            and minimum_soc_percentage > target_soc_percentage
+            target_soc_percentage is not None
+            and max_soc_percentage is not None
+            and target_soc_percentage > max_soc_percentage
         ):
-            raise ConfigurationError("Vehicle minimum SoC exceeds its target SoC")
+            raise ConfigurationError("Vehicle target SoC exceeds its maximum SoC")
 
         charge_rates = _optional_charge_rates(value.get("charge_rates"))
         return cls(
@@ -76,8 +80,8 @@ class VehicleConfig:
             charger_device_id=_optional_string(value, "charger_device_id"),
             soc_entity_id=soc_entity_id,
             battery_capacity_kwh=battery_capacity_kwh,
-            minimum_soc_percentage=minimum_soc_percentage,
             target_soc_percentage=target_soc_percentage,
+            max_soc_percentage=max_soc_percentage,
             charge_start_datetime=_optional_datetime(value, "charge_start_datetime"),
             charge_rates=charge_rates,
         )

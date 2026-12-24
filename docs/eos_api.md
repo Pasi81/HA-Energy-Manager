@@ -16,14 +16,30 @@ checked against its own `/openapi.json` before enabling device execution.
   parameters.
 - `GET /v1/config/{path}` — read a nested value and its `ETag`.
 - `PUT /v1/config/{path}` — update the vehicle's nested config group using the
-  raw JSON value and `If-Match` from the preceding GET. A `412` conflict is
-  surfaced and is not retried. The integration merges the vehicle group before
-  writing, preserving unrelated vehicle settings.
+  raw JSON value and `If-Match` from the preceding GET. The client itself does
+  not retry a `412`; the vehicle synchronization re-reads the group after a
+  conflict, re-applies only its own keys and tries at most three times, so
+  concurrent edits of other keys are kept. After a write the group is read back
+  and the managed values are compared; a mismatch fails the save and nothing is
+  stored in Home Assistant.
 
-Vehicle goals map to `min_soc_percentage`, `max_soc_percentage`,
-`min_soc_deadline_datetime`, optional `charge_start_datetime` and optional
-`charge_rates`. The `min_soc_deadline_datetime` and `charge_start_datetime`
-values must include a timezone. Battery capacity is kept as local metadata;
+Vehicle goals map as follows (path `devices/electric_vehicles/<vehicle ID>`):
+
+| Home Assistant setting | EOS key |
+|---|---|
+| Charge target (whole %) | `min_soc_percentage` (the SoC to reach by the deadline) |
+| Upper limit (optional, whole %) | `max_soc_percentage` |
+| Departure time (optional) | `min_soc_deadline_datetime` |
+| Earliest charge start (optional) | `charge_start_datetime` |
+| Charge rates (optional) | `charge_rates` |
+
+Only these keys are written; every other key of the vehicle is preserved.
+Deleting a previously set optional value writes `null` (EOS: end of the
+optimization horizon for the deadline); a vehicle that never had a departure
+never overwrites a deadline set directly in EOS. Clearing a previously set
+upper limit restores EOS's default of 100. A target above EOS's current upper
+limit is rejected. Departure times are entered in Home Assistant's time zone
+and stored with their UTC offset. Battery capacity is kept as local metadata;
 it is not sent to EOS without a confirmed config path.
 
 The runtime `soc` shape is vehicle ID to numeric percentage. The other

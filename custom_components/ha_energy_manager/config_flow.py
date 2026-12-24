@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime
 from urllib.parse import urlsplit, urlunsplit
 
 import probatio
@@ -17,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_BASE_URL,
@@ -49,7 +51,12 @@ from .eos.client import (
     EOSConnectionError,
 )
 from .eos.models import InvalidEOSResponse
+from .vehicles.eos_sync import async_sync_vehicle_goals
 from .vehicles.models import VehicleConfig
+
+
+class DepartureInPastError(ConfigurationError):
+    """Raised when a newly entered departure time has already passed."""
 
 
 def _normalize_base_url(raw_url: str) -> str:
@@ -130,6 +137,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     """Configure devices, execution safety and manual EOS runs."""
 
     _editing: DeviceConfig | None = None
+    _editing_vehicle: VehicleConfig | None = None
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         """Show device and execution configuration sections."""
@@ -141,7 +149,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
         if self.config_entry.options.get(CONF_DEVICES):
             menu_options.extend(["edit_device", "remove_device"])
         if vehicles:
-            menu_options.append("remove_vehicle")
+            menu_options.extend(["edit_vehicle", "remove_vehicle"])
         if vehicles and any(
             device.device_type is DeviceType.WALLBOX
             and device.control_type is ControlType.DLM_CURRENT
@@ -359,37 +367,50 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     async def async_step_add_vehicle(
         self, user_input: dict[str, object] | None = None
     ) -> ConfigFlowResult:
-        """Add a vehicle availability input for EOS run requests."""
+        """Add a vehicle with its own SoC source, target and optional departure."""
+        self._editing_vehicle = None
+        return await self._async_vehicle_form("add_vehicle", user_input)
+
+    async def async_step_edit_vehicle(
+        self, user_input: dict[str, str] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a vehicle whose goals, SoC source or departure should change."""
+        vehicles = self._configured_vehicles()
+        if user_input is not None:
+            self._editing_vehicle = next(
+                (v for v in vehicles if v.vehicle_id == user_input["vehicle_id"]),
+                None,
+            )
+            if self._editing_vehicle is None:
+                return self.async_abort(reason="invalid_vehicle_assignment")
+            return await self._async_vehicle_form("vehicle_settings", None)
+        return self.async_show_form(
+            step_id="edit_vehicle", data_schema=_vehicle_picker(vehicles)
+        )
+
+    async def async_step_vehicle_settings(
+        self, user_input: dict[str, object] | None = None
+    ) -> ConfigFlowResult:
+        """Change or clear the settings of the selected vehicle."""
+        if self._editing_vehicle is None:
+            return self.async_abort(reason="invalid_vehicle_assignment")
+        return await self._async_vehicle_form("vehicle_settings", user_input)
+
+    async def _async_vehicle_form(
+        self, step: str, user_input: dict[str, object] | None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        editing = self._editing_vehicle
         if user_input is not None:
             try:
-                vehicle = self._vehicle_from_input(user_input)
-                if vehicle.departure_datetime is None:
-                    raise ConfigurationError("Vehicle departure time is required")
-                vehicles = self._configured_vehicles()
-                if any(
-                    item.vehicle_id == vehicle.vehicle_id for item in vehicles
-                ) or any(
-                    item.eos_resource_id == vehicle.vehicle_id
-                    for item in self._configured_devices()
-                ):
-                    raise ConfigurationError(
-                        "Vehicle IDs must be unique and separate from device resources"
-                    )
-                if (
-                    vehicle.availability_entity_id is not None
-                    and self.hass.states.get(vehicle.availability_entity_id) is None
-                ):
-                    raise ConfigurationError(
-                        "Vehicle availability entity has no current state"
-                    )
-                if (
-                    vehicle.soc_entity_id is not None
-                    and self.hass.states.get(vehicle.soc_entity_id) is None
-                ):
-                    raise ConfigurationError("Vehicle SoC entity has no current state")
-                await _async_update_eos_vehicle_config(
-                    self.hass, self.config_entry, vehicle
+                vehicle = self._vehicle_from_input(user_input, editing)
+                self._validate_vehicle(vehicle, editing)
+                client = self._eos_client()
+                await async_sync_vehicle_goals(
+                    client,
+                    vehicle,
+                    editing,
+                    dt_util.get_default_time_zone(),
                 )
             except EOSConfigConflict:
                 errors["base"] = "config_conflict"
@@ -399,22 +420,114 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
                 errors["base"] = "invalid_response"
             except EOSAPIError:
                 errors["base"] = "config_rejected"
+            except DepartureInPastError:
+                errors["departure_datetime"] = "departure_in_past"
             except (ConfigurationError, ValueError, TypeError, KeyError):
                 errors["base"] = "invalid_vehicle"
             else:
                 options = dict(self.config_entry.options)
-                vehicles_data = [
-                    asdict_vehicle(item) for item in self._configured_vehicles()
+                vehicles = [
+                    asdict_vehicle(
+                        vehicle if item.vehicle_id == vehicle.vehicle_id else item
+                    )
+                    for item in self._configured_vehicles()
                 ]
-                vehicles_data.append(asdict_vehicle(vehicle))
-                options[CONF_VEHICLES] = vehicles_data
+                if editing is None:
+                    vehicles.append(asdict_vehicle(vehicle))
+                options[CONF_VEHICLES] = vehicles
+                self._editing_vehicle = None
                 return self.async_create_entry(title="", data=options)
 
+        schema = _vehicle_schema(editing is not None)
+        if user_input is not None:
+            suggested: dict[str, object] = dict(user_input)
+        elif editing is not None:
+            suggested = self._vehicle_form_values(editing)
+        else:
+            suggested = {}
         return self.async_show_form(
-            step_id="add_vehicle",
-            data_schema=_vehicle_schema(),
+            step_id=step,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
             errors=errors,
         )
+
+    def _eos_client(self) -> EOSClient:
+        entry = self.config_entry
+        base_url = entry.options.get(CONF_BASE_URL, entry.data[CONF_BASE_URL])
+        timeout = entry.options.get(CONF_REQUEST_TIMEOUT, DEFAULT_REQUEST_TIMEOUT)
+        if (
+            not isinstance(base_url, str)
+            or not isinstance(timeout, int)
+            or isinstance(timeout, bool)
+        ):
+            raise ConfigurationError("EOS connection settings are invalid")
+        return EOSClient(async_get_clientsession(self.hass), base_url, timeout)
+
+    def _validate_vehicle(
+        self, vehicle: VehicleConfig, editing: VehicleConfig | None
+    ) -> None:
+        others = [
+            item
+            for item in self._configured_vehicles()
+            if editing is None or item.vehicle_id != editing.vehicle_id
+        ]
+        if editing is None and (
+            any(item.vehicle_id == vehicle.vehicle_id for item in others)
+            or any(
+                item.eos_resource_id == vehicle.vehicle_id
+                for item in self._configured_devices()
+            )
+        ):
+            raise ConfigurationError(
+                "Vehicle IDs must be unique and separate from device resources"
+            )
+        if vehicle.target_soc_percentage is None:
+            raise ConfigurationError("A target state of charge is required")
+        if (
+            vehicle.availability_entity_id is not None
+            and self.hass.states.get(vehicle.availability_entity_id) is None
+        ):
+            raise ConfigurationError("Vehicle availability entity has no current state")
+        if vehicle.soc_entity_id is not None:
+            soc_state = self.hass.states.get(vehicle.soc_entity_id)
+            if soc_state is None:
+                raise ConfigurationError("Vehicle SoC entity has no current state")
+            if soc_state.attributes.get("unit_of_measurement") not in (None, "%"):
+                raise ConfigurationError("Vehicle SoC entity must report percent")
+            if any(item.soc_entity_id == vehicle.soc_entity_id for item in others):
+                raise ConfigurationError("Each vehicle needs its own SoC entity")
+        departure = vehicle.departure_datetime
+        if (
+            departure is not None
+            and (editing is None or departure != editing.departure_datetime)
+            and departure <= dt_util.utcnow()
+        ):
+            raise DepartureInPastError("Departure time is in the past")
+
+    def _vehicle_form_values(self, vehicle: VehicleConfig) -> dict[str, object]:
+        def local(value: datetime | None) -> str | None:
+            return (
+                dt_util.as_local(value).strftime("%Y-%m-%d %H:%M:%S")
+                if value is not None
+                else None
+            )
+
+        values: dict[str, object | None] = {
+            "name": vehicle.name,
+            "availability_entity_id": vehicle.availability_entity_id,
+            "soc_entity_id": vehicle.soc_entity_id,
+            "departure_datetime": local(vehicle.departure_datetime),
+            "charge_start_datetime": local(vehicle.charge_start_datetime),
+            "battery_capacity_kwh": vehicle.battery_capacity_kwh,
+            "target_soc_percentage": vehicle.target_soc_percentage,
+            "max_soc_percentage": vehicle.max_soc_percentage,
+            "charge_rates": (
+                json.dumps(list(vehicle.charge_rates))
+                if vehicle.charge_rates is not None
+                else None
+            ),
+        }
+        return {key: item for key, item in values.items() if item is not None}
 
     async def async_step_remove_vehicle(
         self, user_input: dict[str, str] | None = None
@@ -537,21 +650,44 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
             ),
         )
 
-    def _vehicle_from_input(self, user_input: dict[str, object]) -> VehicleConfig:
+    def _vehicle_from_input(
+        self, user_input: dict[str, object], editing: VehicleConfig | None
+    ) -> VehicleConfig:
         return VehicleConfig.from_mapping(
             {
-                "vehicle_id": user_input["vehicle_id"],
+                "vehicle_id": (
+                    editing.vehicle_id if editing else user_input["vehicle_id"]
+                ),
                 "name": user_input["name"],
                 "availability_entity_id": user_input.get("availability_entity_id"),
-                "departure_datetime": user_input.get("departure_datetime"),
-                "charge_start_datetime": user_input.get("charge_start_datetime"),
+                "departure_datetime": self._local_datetime(
+                    user_input.get("departure_datetime")
+                ),
+                "charge_start_datetime": self._local_datetime(
+                    user_input.get("charge_start_datetime")
+                ),
+                "charger_device_id": editing.charger_device_id if editing else None,
                 "soc_entity_id": user_input.get("soc_entity_id"),
                 "battery_capacity_kwh": user_input.get("battery_capacity_kwh"),
-                "minimum_soc_percentage": user_input.get("minimum_soc_percentage"),
                 "target_soc_percentage": user_input.get("target_soc_percentage"),
+                "max_soc_percentage": user_input.get("max_soc_percentage"),
                 "charge_rates": user_input.get("charge_rates"),
             }
         )
+
+    @staticmethod
+    def _local_datetime(raw: object) -> str | None:
+        """Read a form date-time as local time unless it carries an offset."""
+        if raw in (None, ""):
+            return None
+        if not isinstance(raw, str):
+            raise ConfigurationError("Date-time must be text")
+        parsed = dt_util.parse_datetime(raw.strip())
+        if parsed is None:
+            raise ConfigurationError("Date-time is invalid")
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+        return parsed.isoformat()
 
     def _configured_devices(self) -> list[DeviceConfig]:
         return [
@@ -802,36 +938,49 @@ def _device_schema() -> probatio.Schema:
     )
 
 
-def _vehicle_schema() -> probatio.Schema:
-    """Build the UI schema for EOS vehicle availability configuration."""
+def _vehicle_picker(vehicles: list[VehicleConfig]) -> probatio.Schema:
     return probatio.Schema(
         {
-            probatio.Required("vehicle_id"): selector.TextSelector(),
+            probatio.Required("vehicle_id"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": v.vehicle_id, "label": v.name} for v in vehicles]
+                )
+            )
+        }
+    )
+
+
+def _vehicle_schema(editing: bool = False) -> probatio.Schema:
+    """Build the form; the vehicle ID is fixed once the vehicle exists."""
+    fields: dict[object, object] = {}
+    if not editing:
+        fields[probatio.Required("vehicle_id")] = selector.TextSelector()
+    fields.update(
+        {
             probatio.Required("name"): selector.TextSelector(),
-            probatio.Optional("availability_entity_id"): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="binary_sensor")
-            ),
-            probatio.Required("departure_datetime"): selector.TextSelector(),
-            probatio.Optional(
-                "charge_start_datetime", default=""
-            ): selector.TextSelector(),
             probatio.Optional("soc_entity_id"): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")
             ),
-            probatio.Optional("battery_capacity_kwh"): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=0, max=200, step="any")
-            ),
-            probatio.Required("minimum_soc_percentage"): selector.NumberSelector(
-                selector.NumberSelectorConfig(min=0, max=100, step=1)
-            ),
             probatio.Required("target_soc_percentage"): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=0, max=100, step=1)
+            ),
+            probatio.Optional("max_soc_percentage"): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=0, max=100, step=1)
+            ),
+            probatio.Optional("departure_datetime"): selector.DateTimeSelector(),
+            probatio.Optional("charge_start_datetime"): selector.DateTimeSelector(),
+            probatio.Optional("availability_entity_id"): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
+            ),
+            probatio.Optional("battery_capacity_kwh"): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=0, max=200, step="any")
             ),
             probatio.Optional("charge_rates"): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),
         }
     )
+    return probatio.Schema(fields)
 
 
 def asdict_device(device: DeviceConfig) -> dict[str, object]:
@@ -877,8 +1026,8 @@ def asdict_vehicle(vehicle: VehicleConfig) -> dict[str, object]:
         "charger_device_id": vehicle.charger_device_id,
         "soc_entity_id": vehicle.soc_entity_id,
         "battery_capacity_kwh": vehicle.battery_capacity_kwh,
-        "minimum_soc_percentage": vehicle.minimum_soc_percentage,
         "target_soc_percentage": vehicle.target_soc_percentage,
+        "max_soc_percentage": vehicle.max_soc_percentage,
         "charge_start_datetime": (
             vehicle.charge_start_datetime.isoformat()
             if vehicle.charge_start_datetime is not None
@@ -888,45 +1037,6 @@ def asdict_vehicle(vehicle: VehicleConfig) -> dict[str, object]:
             list(vehicle.charge_rates) if vehicle.charge_rates is not None else None
         ),
     }
-
-
-async def _async_update_eos_vehicle_config(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    vehicle: VehicleConfig,
-) -> None:
-    """Merge vehicle goals into EOS using a group ETag to avoid lost updates."""
-    if (
-        vehicle.minimum_soc_percentage is None
-        or vehicle.target_soc_percentage is None
-        or vehicle.departure_datetime is None
-    ):
-        raise ConfigurationError(
-            "Vehicle minimum/target SoC and departure time are required"
-        )
-    base_url = entry.options.get(CONF_BASE_URL, entry.data[CONF_BASE_URL])
-    timeout = entry.options.get(CONF_REQUEST_TIMEOUT, DEFAULT_REQUEST_TIMEOUT)
-    if (
-        not isinstance(base_url, str)
-        or not isinstance(timeout, int)
-        or isinstance(timeout, bool)
-    ):
-        raise ConfigurationError("EOS connection settings are invalid")
-    client = EOSClient(async_get_clientsession(hass), base_url, timeout)
-    path = f"devices/electric_vehicles/{vehicle.vehicle_id}"
-    current, etag = await client.async_get_config_value(path)
-    if not isinstance(current, dict):
-        raise InvalidEOSResponse("EOS vehicle configuration must be an object")
-
-    updated = dict(current)
-    updated["min_soc_percentage"] = vehicle.minimum_soc_percentage
-    updated["max_soc_percentage"] = vehicle.target_soc_percentage
-    updated["min_soc_deadline_datetime"] = vehicle.departure_datetime.isoformat()
-    if vehicle.charge_start_datetime is not None:
-        updated["charge_start_datetime"] = vehicle.charge_start_datetime.isoformat()
-    if vehicle.charge_rates is not None:
-        updated["charge_rates"] = list(vehicle.charge_rates)
-    await client.async_set_config_value(path, updated, etag)
 
 
 def _read_integer(value: object) -> int:

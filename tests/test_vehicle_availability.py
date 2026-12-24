@@ -18,9 +18,7 @@ from custom_components.ha_energy_manager.vehicles.models import VehicleConfig
 
 class _States:
     def __init__(self, state: str) -> None:
-        self.values = {
-            "binary_sensor.vehicle_available": SimpleNamespace(state=state)
-        }
+        self.values = {"binary_sensor.vehicle_available": SimpleNamespace(state=state)}
 
     def get(self, entity_id: str):
         return self.values.get(entity_id)
@@ -81,6 +79,7 @@ def test_builds_soc_overrides_from_fresh_valid_sensors():
     hass.states.values["sensor.vehicle_soc"] = SimpleNamespace(
         state="58.4",
         last_updated=datetime.now(UTC),
+        attributes={"unit_of_measurement": "%"},
     )
     vehicle = _vehicle(soc_entity_id="sensor.vehicle_soc")
 
@@ -89,11 +88,25 @@ def test_builds_soc_overrides_from_fresh_valid_sensors():
     }
 
 
+def test_soc_sensor_with_other_unit_rejects_eos_run_input():
+    hass = _Hass("on")
+    hass.states.values["sensor.vehicle_soc"] = SimpleNamespace(
+        state="0.58",
+        last_updated=datetime.now(UTC),
+        attributes={"unit_of_measurement": "kWh"},
+    )
+    vehicle = _vehicle(soc_entity_id="sensor.vehicle_soc")
+
+    with pytest.raises(ConfigurationError, match="must report %"):
+        build_vehicle_soc(cast(HomeAssistant, hass), (vehicle,))
+
+
 def test_stale_soc_sensor_rejects_eos_run_input():
     hass = _Hass("on")
     hass.states.values["sensor.vehicle_soc"] = SimpleNamespace(
         state="58.4",
         last_updated=datetime.now(UTC) - timedelta(minutes=16),
+        attributes={},
     )
     vehicle = _vehicle(soc_entity_id="sensor.vehicle_soc")
 

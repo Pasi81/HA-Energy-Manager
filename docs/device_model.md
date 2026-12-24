@@ -29,8 +29,9 @@ configured HA entities.
 Potential device categories include battery, vehicle, wallbox, heat pump,
 water heater, heating element and generic load. This list is a domain model,
 not a claim that EOS accepts every category as a native optimization input.
-Vehicle-specific goals, departure times and charger assignment are not
-implemented.
+Vehicles are separate records with their own SoC sensor, charge target,
+optional departure time and optional wallbox assignment; see
+[EOS API notes](eos_api.md) for the mapping to EOS vehicle settings.
 
 ## Preconditions for implementation
 

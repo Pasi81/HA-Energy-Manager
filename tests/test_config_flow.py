@@ -7,7 +7,6 @@ from typing import cast
 from unittest.mock import PropertyMock, patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_energy_manager import config_flow
@@ -16,18 +15,14 @@ from custom_components.ha_energy_manager.config_flow import (
     _normalize_base_url,
     _read_integer,
 )
-from custom_components.ha_energy_manager.devices.models import (
-    ConfigurationError,
-    DeviceConfig,
-)
-from custom_components.ha_energy_manager.vehicles.models import VehicleConfig
+from custom_components.ha_energy_manager.devices.models import DeviceConfig
 
 
 class _Response:
     def __init__(self, status, payload, headers=None) -> None:
         self.status = status
         self.payload = payload
-        self.headers = headers or {}
+        self.headers = headers or {"ETag": '"etag"'}
 
     async def __aenter__(self):
         return self
@@ -168,70 +163,204 @@ def test_disabled_wallbox_needs_no_live_entities_and_keeps_assignment_on_edit():
         asyncio.run(configure())
 
 
-def test_vehicle_config_update_merges_group_and_uses_departure_deadline(monkeypatch):
-    session = _Session(
-        _Response(
-            200,
-            {"existing_setting": {"keep": True}},
-            {"ETag": '"revision-1"'},
-        ),
-        _Response(200, {"ok": True}),
-    )
-    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
-    vehicle = VehicleConfig.from_mapping(
-        {
-            "vehicle_id": "car-1",
-            "name": "Car",
-            "departure_datetime": "2026-02-01T08:00:00+01:00",
-            "minimum_soc_percentage": 20,
-            "target_soc_percentage": 80,
-            "charge_rates": [0.25, 0.5],
-        }
-    )
-    entry = SimpleNamespace(
-        data={"base_url": "http://eos.local"},
-        options={},
-    )
-
-    asyncio.run(
-        config_flow._async_update_eos_vehicle_config(
-            cast(HomeAssistant, SimpleNamespace()),
-            cast(ConfigEntry, entry),
-            vehicle,
-        )
-    )
-
-    assert session.requests[0][0] == "GET"
-    assert session.requests[1][0] == "PUT"
-    assert session.requests[1][2]["headers"] == {"If-Match": '"revision-1"'}
-    assert session.requests[1][2]["json"] == {
+def _eos_vehicle(**extra):
+    return {
+        "device_id": "car-1",
+        "capacity_wh": 60000,
         "existing_setting": {"keep": True},
-        "min_soc_percentage": 20,
-        "max_soc_percentage": 80,
-        "min_soc_deadline_datetime": "2026-02-01T08:00:00+01:00",
-        "charge_rates": [0.25, 0.5],
+        **extra,
     }
 
 
-def test_vehicle_config_update_requires_departure_before_eos_request(monkeypatch):
-    session = _Session()
-    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
-    vehicle = VehicleConfig.from_mapping(
-        {
-            "vehicle_id": "car-1",
-            "name": "Car",
-            "minimum_soc_percentage": 20,
-            "target_soc_percentage": 80,
-        }
+def _vehicle_flow(monkeypatch, session, vehicles, states=None):
+    entry = SimpleNamespace(
+        data={"base_url": "http://eos.local"},
+        options={"vehicles": vehicles, "dry_run": True},
     )
-    entry = SimpleNamespace(data={"base_url": "http://eos.local"}, options={})
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    flow = HAEnergyManagerOptionsFlow()
+    flow.hass = cast(
+        HomeAssistant,
+        SimpleNamespace(
+            states=SimpleNamespace(get=lambda entity_id: (states or {}).get(entity_id))
+        ),
+    )
+    return flow, entry
 
-    with pytest.raises(ConfigurationError, match="departure time"):
-        asyncio.run(
-            config_flow._async_update_eos_vehicle_config(
-                cast(HomeAssistant, SimpleNamespace()),
-                cast(ConfigEntry, entry),
-                vehicle,
-            )
+
+def _run_flow(flow, entry, coroutine):
+    with patch.object(
+        HAEnergyManagerOptionsFlow,
+        "config_entry",
+        new_callable=PropertyMock,
+        return_value=entry,
+    ):
+        return asyncio.run(coroutine(flow))
+
+
+def test_editing_departure_merges_into_eos_and_keeps_other_settings(monkeypatch):
+    session = _Session(
+        _Response(200, _eos_vehicle(), {"ETag": '"r1"'}),
+        _Response(200, {}),
+        _Response(
+            200,
+            _eos_vehicle(
+                min_soc_percentage=80, min_soc_deadline_datetime="2999-01-01T08:00:00Z"
+            ),
+            {"ETag": '"r2"'},
+        ),
+    )
+    stored = {
+        "vehicle_id": "car-1",
+        "name": "Car",
+        "target_soc_percentage": 60,
+        "charger_device_id": "wallbox-1",
+        "soc_entity_id": "sensor.car_soc",
+    }
+    states = {
+        "sensor.car_soc": SimpleNamespace(attributes={"unit_of_measurement": "%"})
+    }
+    flow, entry = _vehicle_flow(monkeypatch, session, [stored], states)
+
+    async def edit(flow):
+        await flow.async_step_edit_vehicle({"vehicle_id": "car-1"})
+        return await flow.async_step_vehicle_settings(
+            {
+                "name": "Car",
+                "soc_entity_id": "sensor.car_soc",
+                "target_soc_percentage": 80,
+                "departure_datetime": "2999-01-01 09:00:00+01:00",
+            }
         )
+
+    result = _run_flow(flow, entry, edit)
+
+    assert "data" in result
+    assert session.requests[1][2]["json"] == {
+        "device_id": "car-1",
+        "capacity_wh": 60000,
+        "existing_setting": {"keep": True},
+        "min_soc_percentage": 80,
+        "min_soc_deadline_datetime": "2999-01-01T09:00:00+01:00",
+    }
+    (saved,) = result["data"]["vehicles"]
+    assert saved["target_soc_percentage"] == 80
+    assert saved["departure_datetime"] == "2999-01-01T09:00:00+01:00"
+    assert saved["charger_device_id"] == "wallbox-1"
+    assert saved["soc_entity_id"] == "sensor.car_soc"
+
+
+def test_departure_can_be_deleted_and_is_cleared_in_eos(monkeypatch):
+    session = _Session(
+        _Response(
+            200,
+            _eos_vehicle(min_soc_deadline_datetime="2999-01-01T08:00:00+01:00"),
+            {"ETag": '"r1"'},
+        ),
+        _Response(200, {}),
+        _Response(
+            200, _eos_vehicle(min_soc_percentage=70, min_soc_deadline_datetime=None)
+        ),
+    )
+    stored = {
+        "vehicle_id": "car-1",
+        "name": "Car",
+        "target_soc_percentage": 70,
+        "departure_datetime": "2999-01-01T08:00:00+01:00",
+    }
+    flow, entry = _vehicle_flow(monkeypatch, session, [stored])
+
+    async def edit(flow):
+        await flow.async_step_edit_vehicle({"vehicle_id": "car-1"})
+        return await flow.async_step_vehicle_settings(
+            {"name": "Car", "target_soc_percentage": 70}
+        )
+
+    result = _run_flow(flow, entry, edit)
+
+    assert "data" in result
+    assert session.requests[1][2]["json"]["min_soc_deadline_datetime"] is None
+    assert result["data"]["vehicles"][0]["departure_datetime"] is None
+
+
+def test_vehicle_without_departure_does_not_touch_an_existing_eos_deadline(
+    monkeypatch,
+):
+    deadline = "2999-01-01T08:00:00+01:00"
+    session = _Session(
+        _Response(200, _eos_vehicle(min_soc_deadline_datetime=deadline), {"ETag": "1"}),
+        _Response(200, {}),
+        _Response(
+            200, _eos_vehicle(min_soc_percentage=90, min_soc_deadline_datetime=deadline)
+        ),
+    )
+    flow, entry = _vehicle_flow(monkeypatch, session, [])
+
+    async def add(flow):
+        return await flow.async_step_add_vehicle(
+            {"vehicle_id": "car-1", "name": "Car", "target_soc_percentage": 90}
+        )
+
+    result = _run_flow(flow, entry, add)
+
+    assert "data" in result
+    assert session.requests[1][2]["json"]["min_soc_deadline_datetime"] == deadline
+    assert result["data"]["vehicles"][0]["departure_datetime"] is None
+
+
+def test_past_departure_and_shared_soc_source_are_rejected_before_eos(monkeypatch):
+    session = _Session()
+    states = {
+        "sensor.soc": SimpleNamespace(attributes={"unit_of_measurement": "%"}),
+    }
+    other = {
+        "vehicle_id": "car-2",
+        "name": "Other",
+        "target_soc_percentage": 50,
+        "soc_entity_id": "sensor.soc",
+    }
+    flow, entry = _vehicle_flow(monkeypatch, session, [other], states)
+
+    async def add(flow):
+        past = await flow.async_step_add_vehicle(
+            {
+                "vehicle_id": "car-1",
+                "name": "Car",
+                "target_soc_percentage": 80,
+                "departure_datetime": "2000-01-01 08:00:00+01:00",
+            }
+        )
+        shared = await flow.async_step_add_vehicle(
+            {
+                "vehicle_id": "car-1",
+                "name": "Car",
+                "target_soc_percentage": 80,
+                "soc_entity_id": "sensor.soc",
+            }
+        )
+        return past, shared
+
+    past, shared = _run_flow(flow, entry, add)
+
+    assert past.get("errors") == {"departure_datetime": "departure_in_past"}
+    assert shared.get("errors") == {"base": "invalid_vehicle"}
     assert session.requests == []
+
+
+def test_failed_eos_verification_does_not_save_vehicle(monkeypatch):
+    session = _Session(
+        _Response(200, _eos_vehicle(), {"ETag": '"r1"'}),
+        _Response(200, {}),
+        _Response(200, _eos_vehicle(min_soc_percentage=10)),
+    )
+    flow, entry = _vehicle_flow(monkeypatch, session, [])
+
+    async def add(flow):
+        return await flow.async_step_add_vehicle(
+            {"vehicle_id": "car-1", "name": "Car", "target_soc_percentage": 80}
+        )
+
+    result = _run_flow(flow, entry, add)
+
+    assert "data" not in result
+    assert result.get("errors") == {"base": "invalid_response"}

@@ -30,6 +30,7 @@
           "remove_device": "Remove device",
           "automation": "Execution safety",
           "add_vehicle": "Add vehicle",
+          "edit_vehicle": "Edit vehicle",
           "remove_vehicle": "Remove vehicle",
           "assign_vehicle": "Assign vehicle to wallbox"
         }
@@ -103,17 +104,38 @@
       },
       "add_vehicle": {
         "title": "Add vehicle",
-        "description": "Vehicles without an availability signal are sent to EOS as unavailable.",
+        "description": "The charge target is the state of charge EOS plans to reach by the departure time. Each vehicle needs its own SoC sensor. Departure time and upper limit are optional. Vehicles without an availability signal are sent to EOS as unavailable.",
         "data": {
           "vehicle_id": "EOS vehicle ID",
           "name": "Vehicle name",
+          "soc_entity_id": "State-of-charge sensor of this vehicle (%)",
+          "target_soc_percentage": "Charge target (%)",
+          "max_soc_percentage": "Upper state-of-charge limit (%, optional)",
+          "departure_datetime": "Departure time (optional)",
+          "charge_start_datetime": "Earliest charge start (optional)",
           "availability_entity_id": "Vehicle available/connected binary sensor",
-          "departure_datetime": "Departure time (ISO 8601 with timezone)",
-          "charge_start_datetime": "Earliest charge start (ISO 8601 with timezone)",
-          "soc_entity_id": "Vehicle state-of-charge sensor",
           "battery_capacity_kwh": "Configured battery capacity (kWh)",
-          "minimum_soc_percentage": "Minimum state of charge (%)",
-          "target_soc_percentage": "Target state of charge (%)",
+          "charge_rates": "Optional EOS charge-rate factors as JSON list"
+        }
+      },
+      "edit_vehicle": {
+        "title": "Edit vehicle",
+        "data": {
+          "vehicle_id": "Vehicle"
+        }
+      },
+      "vehicle_settings": {
+        "title": "Vehicle settings",
+        "description": "Clear the departure time, earliest charge start, upper limit or charge rates to delete them. Changes are merged into the EOS vehicle settings and verified. Other EOS settings are kept.",
+        "data": {
+          "name": "Vehicle name",
+          "soc_entity_id": "State-of-charge sensor of this vehicle (%)",
+          "target_soc_percentage": "Charge target (%)",
+          "max_soc_percentage": "Upper state-of-charge limit (%, optional)",
+          "departure_datetime": "Departure time (optional)",
+          "charge_start_datetime": "Earliest charge start (optional)",
+          "availability_entity_id": "Vehicle available/connected binary sensor",
+          "battery_capacity_kwh": "Configured battery capacity (kWh)",
           "charge_rates": "Optional EOS charge-rate factors as JSON list"
         }
       },
@@ -142,8 +164,11 @@
     "error": {
       "invalid_device": "Check the resource ID, entity assignments, limits and mode mappings. Active controls require valid readings. Unassign vehicles before changing the wallbox type.",
       "invalid_connection_options": "Timeout and polling interval must be valid whole seconds within the supported ranges.",
-      "invalid_vehicle": "Vehicle ID, SoC, availability sensor, target, or date-time is invalid.",
-      "config_conflict": "EOS vehicle configuration changed during this edit. Read it again and retry.",
+      "invalid_vehicle": "Check the vehicle ID, target and limit (whole percentages, target not above the limit), date-times, and that each vehicle has its own SoC sensor reporting %.",
+      "departure_in_past": "The departure time must be in the future. Clear the field to delete it.",
+      "cannot_connect": "Could not connect to EOS. Nothing was saved.",
+      "invalid_response": "EOS did not confirm the saved vehicle values. Nothing was saved in Home Assistant.",
+      "config_conflict": "EOS vehicle configuration kept changing during the update. Try again.",
       "config_rejected": "EOS rejected the vehicle configuration. Check the vehicle ID and configured values."
     },
     "abort": {

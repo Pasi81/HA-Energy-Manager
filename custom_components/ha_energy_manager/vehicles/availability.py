@@ -73,6 +73,8 @@ def build_vehicle_soc(
             raise ConfigurationError(f"SoC entity for {vehicle.name!r} is unavailable")
         if (dt_util.utcnow() - state.last_updated).total_seconds() > 900:
             raise ConfigurationError(f"SoC entity for {vehicle.name!r} is stale")
+        if state.attributes.get("unit_of_measurement") not in (None, "%"):
+            raise ConfigurationError(f"SoC entity for {vehicle.name!r} must report %")
         try:
             soc = float(state.state)
         except ValueError as err:
