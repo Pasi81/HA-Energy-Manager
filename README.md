@@ -97,6 +97,16 @@ The integration creates diagnostic sensors for connection status, plan ID,
 generation time, valid-until time, instruction count and execution status, plus
 an optional manual EOS run button.
 
+## Sidebar panel
+
+The integration adds an **Energy Manager** entry to the Home Assistant sidebar.
+It shows the EOS plan and execution status, each wallbox with its assigned
+vehicle (state of charge, target, departure and plan), the home battery with its
+plan, and PV power/forecast from optional sensors. Administrators can edit a
+vehicle's target SoC, maximum SoC and departure (verified in EOS before saving),
+switch execution and dry-run, and choose the PV sensors. Saving reloads the
+integration.
+
 ## Architecture and verified interfaces
 
 See [research](docs/research.md), [interface contracts](docs/interface_contracts.md),
