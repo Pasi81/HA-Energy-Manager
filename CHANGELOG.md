@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2
+
+- Replace separate wallbox, generic-device and Fronius add actions with one
+  device form and expose entity choices and inline parameter help.
+- Replace JSON editors with structured EOS mode mappings, hourly vehicle
+  factors and a named EOS battery-capacity setting.
+- Offer resource IDs and operation modes from the latest EOS plan, with
+  generated IDs for new batteries and vehicles.
+
 ## 0.4.1
 
 - Add a dedicated wallbox action in the settings panel and show DLM

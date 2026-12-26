@@ -9,6 +9,7 @@ from custom_components.ha_energy_manager import websocket_api
 from custom_components.ha_energy_manager.websocket_api import (
     ws_delete_device,
     ws_delete_vehicle,
+    ws_get_config,
     ws_list_devices,
     ws_save_device,
 )
@@ -100,6 +101,29 @@ def test_list_devices_exposes_normalized_read_only_registry() -> None:
     )
     assert vehicle["device_id"].startswith("vehicle-")
     assert vehicle["eos"]["resource_id"] == "car"
+
+
+def test_get_config_exposes_eos_resource_ids_and_modes_from_latest_plan() -> None:
+    hass, connection, _, results = _setup()
+    entry = hass.config_entries.async_get_entry("e1")
+    entry.data = {"base_url": "http://eos.local"}
+    entry.runtime_data = SimpleNamespace(
+        data=SimpleNamespace(
+            instructions=[
+                SimpleNamespace(resource_id="charger-1", operation_mode_id="charge"),
+                SimpleNamespace(resource_id="charger-1", operation_mode_id="pause"),
+                SimpleNamespace(resource_id="battery-1", operation_mode_id=None),
+            ]
+        )
+    )
+
+    ws_get_config(hass, connection, {"id": 3, "entry_id": "e1"})
+
+    assert results[0][0] == "ok"
+    assert results[0][1]["eos_resources"] == [
+        {"resource_id": "battery-1", "operation_mode_ids": []},
+        {"resource_id": "charger-1", "operation_mode_ids": ["charge", "pause"]},
+    ]
 
 
 def test_saving_a_wallbox_stores_its_dlm_mapping(monkeypatch) -> None:

@@ -161,18 +161,80 @@ class HaEnergyManagerPanel extends HTMLElement {
         this._loadConfig();
       } else if (
         event.target.matches(
-          '[data-dialog] select[name="device_type"], [data-dialog] select[name="control_type"]',
-        )
+          '[data-dialog] select[data-map-mode], [data-dialog] select[name="eos_resource_id"]',
+        ) &&
+        event.target.value === "__custom__"
       ) {
+        const row = event.target.closest("[data-mode-row]");
+        const custom = row
+          ? row.querySelector("[data-map-mode-custom]")
+          : this.shadowRoot.querySelector("[data-custom-resource]");
+        custom.hidden = false;
+        custom.focus();
+      } else if (event.target.matches("[data-dialog] [data-rerender]")) {
         const form = this.shadowRoot.querySelector("[data-dialog]");
+        const previousDeviceType = this._dialog.values.device_type;
+        const previousControlType = this._dialog.values.control_type;
+        const previousResourceId = this._dialog.values.eos_resource_id;
+        const fields =
+          this._dialog.kind === "device"
+            ? this._deviceFields(this._dialog.values)
+            : { vehicle: VEHICLE_FIELDS }[this._dialog.kind];
         this._dialog.values = {
           ...this._dialog.values,
-          ...this._collect(DEVICE_FIELDS, form),
+          ...this._collect(fields, form),
         };
+        if (this._dialog.kind === "device") {
+          const allowed = this._controlOptions(this._dialog.values.device_type);
+          if (!allowed.includes(this._dialog.values.control_type)) {
+            this._dialog.values.control_type = allowed[0];
+          }
+          const deviceTypeChanged =
+            previousDeviceType !== this._dialog.values.device_type;
+          const controlTypeChanged =
+            previousControlType !== this._dialog.values.control_type;
+          if (deviceTypeChanged) {
+            this._dialog.values.control_entity_id = null;
+            this._dialog.values.manual_override_entity_id = null;
+            if (this._dialog.values.device_type === "wallbox") {
+              this._dialog.values.control_type = "dlm_current";
+            }
+          }
+          if (deviceTypeChanged || controlTypeChanged) {
+            this._dialog.values.operation_modes = {};
+          }
+          if (this._dialog.values.control_type !== "dlm_current") {
+            this._dialog.values.dlm_health_entity_id = null;
+            this._dialog.values.dlm_granted_current_entity_id = null;
+            this._dialog.values.actual_power_entity_id = null;
+          }
+          if (this._dialog.values.control_type !== "fronius") {
+            this._dialog.values.power_entity_id = null;
+            this._dialog.values.availability_entity_id = null;
+            this._dialog.values.mode_entity_id = null;
+            this._dialog.values.charge_limit_entity_id = null;
+            this._dialog.values.discharge_limit_entity_id = null;
+            this._dialog.values.grid_charge_entity_id = null;
+            this._dialog.values.grid_discharge_entity_id = null;
+            this._dialog.values.reserve_entity_id = null;
+          }
+          if (
+            ["monitor_only", "fronius"].includes(
+              this._dialog.values.control_type,
+            )
+          ) {
+            this._dialog.values.control_entity_id = null;
+          }
+          if (this._dialog.values.control_type === "monitor_only") {
+            this._dialog.values.manual_override_entity_id = null;
+          }
+          if (previousResourceId !== this._dialog.values.eos_resource_id) {
+            this._dialog.values.operation_modes = {};
+            this._dialog.values.discharge_mode_ids = [];
+          }
+        }
         this._render();
-      } else if (
-        event.target.matches('[data-dialog] input[name="enabled"]')
-      ) {
+      } else if (event.target.matches('[data-dialog] input[name="enabled"]')) {
         const form = this.shadowRoot.querySelector("[data-dialog]");
         this._dialog.values = {
           ...this._dialog.values,
@@ -417,6 +479,13 @@ class HaEnergyManagerPanel extends HTMLElement {
       th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--divider-color); }
       tr.active td { font-weight: 600; }
       .form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+      .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+      .inline, .mode-map-row { display: flex; gap: 8px; align-items: center; }
+      .mode-map-row > * { flex: 1; min-width: 0; }
+      .mode-map-row button { flex: none; }
+      .mode-mappings { display: flex; flex-direction: column; gap: 8px; }
+      .hourly-rates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+      .hourly-rates label { min-width: 0; }
       label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--secondary-text-color); }
       label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-size: 14px; }
       input:not([type=checkbox]), select, textarea { padding: 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; }
@@ -432,6 +501,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
       .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
       .banner.error { background: var(--error-color, #db4437); color: #fff; }
+      @media (max-width: 600px) { .mode-map-row { flex-direction: column; align-items: stretch; } .hourly-rates { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
       .banner.info { background: var(--success-color, #43a047); color: #fff; }
     </style>
     <header><ha-menu-button></ha-menu-button><h1>${t.title}</h1><button class="icon" data-action="toggle-settings" title="${this._view === "settings" ? this._l("back") : this._l("settings")}" aria-label="${this._l("settings")}"><ha-icon icon="${this._view === "settings" ? "mdi:close" : "mdi:cog"}"></ha-icon></button></header>
@@ -463,9 +533,13 @@ const L = {
   devices: ["Gerätemanager", "Device manager"],
   vehicles: ["Fahrzeuge", "Vehicles"],
   addDevice: ["Gerät hinzufügen", "Add device"],
-  addWallbox: ["Wallbox hinzufügen", "Add wallbox"],
-  addFronius: ["Fronius GEN24 / BYD hinzufügen", "Add Fronius GEN24 / BYD"],
   addVehicle: ["Fahrzeug hinzufügen", "Add vehicle"],
+  addMapping: ["Modus-Zuordnung hinzufügen", "Add mode mapping"],
+  generateId: ["ID aus Name erzeugen", "Generate ID from name"],
+  manualId: ["ID manuell eingeben", "Enter ID manually"],
+  on: ["Ein", "On"],
+  off: ["Aus", "Off"],
+  chargeRatesIncomplete: ["Bitte entweder alle 24 Stundenwerte oder keinen Wert eintragen.", "Enter values for all 24 hours, or leave all hours blank."],
   edit: ["Bearbeiten", "Edit"],
   remove: ["Entfernen", "Remove"],
   confirmArchive: ["Eintrag archivieren? EOS-Konfiguration bleibt erhalten; Wallbox-Zuordnungen werden aufgehoben.", "Archive this record? EOS configuration remains; wallbox assignments are cleared."],
@@ -474,9 +548,51 @@ const L = {
   restore: ["Wiederherstellen", "Restore"],
   archived: ["Archiviert", "Archived"],
   eosSettingsHint: [
-    "EOS v0.4.2 prüft diese JSON-Felder. Falls das gewählte Profil keine Kapazität vorgibt, kann profile_adjustment.nominal_capacity_wh gesetzt werden; beim Fahrzeug alternativ die Kapazität oben in kWh.",
-    "EOS v0.4.2 validates these JSON fields. If the selected profile does not provide capacity, set profile_adjustment.nominal_capacity_wh; vehicle capacity can also be entered above in kWh.",
+    "Die Ressourcen-ID muss zur EOS-Ressource passen. Für Wallboxen werden IDs aus dem aktuellen EOS-Plan angeboten; eine erfundene ID kann nicht zugeordnet werden.",
+    "The resource ID must match an EOS resource. Wallbox IDs are offered from the current EOS plan; an invented ID cannot be mapped.",
   ],
+  help: {
+    name: ["Anzeigename im Gerätemanager.", "Display name in the device manager."],
+    device_type: ["Legt fest, welche Einstellungen und Sicherheitsprüfungen gelten.", "Determines which settings and safety checks apply."],
+    eos_resource_id: ["EOS-Ressourcen-ID aus dem aktuellen Plan. Sie muss exakt mit EOS übereinstimmen.", "EOS resource ID from the current plan; it must exactly match EOS."],
+    vehicle_id: ["EOS-Fahrzeug-ID. Bei neuem Fahrzeug kann sie aus dem Namen erzeugt werden.", "EOS vehicle ID. For a new vehicle, it can be generated from its name."],
+    control_type: ["Nur überwachen steuert nichts. Wallboxen dürfen ausschließlich eine Anforderung an DLM senden.", "Monitor only sends no commands. Wallboxes may only send a request to DLM."],
+    adopt_existing_eos: ["Nur aktivieren, wenn der bereits vorhandene EOS-Eintrag bewusst übernommen werden soll.", "Enable only when you explicitly want to adopt the existing EOS record."],
+    charger_device_id: ["Ordnet das Fahrzeug einem aktiven DLM-Ladepunkt zu; optional.", "Optionally assigns the vehicle to an active DLM charge point."],
+    control_entity_id: ["HA-Entität, an die der Sollwert gesendet wird; bei Wallboxen muss sie die DLM-Anforderungszahl sein.", "HA entity receiving the setpoint; for wallboxes this must be the DLM request number."],
+    dlm_health_entity_id: ["DLM-Gesundheitsstatus. Bei aktivierter DLM-Steuerung muss er verfügbar sein.", "DLM health status. Required and available when DLM control is enabled."],
+    dlm_granted_current_entity_id: ["Von DLM tatsächlich freigegebener Strom in Ampere; nicht die Anforderung.", "Current actually granted by DLM in amperes; not the request."],
+    actual_power_entity_id: ["Gemessene Wallboxleistung in W oder kW.", "Measured wallbox power in W or kW."],
+    state_entity_ids: ["Optionale Status-Entitäten, die dem Gerät fachlich zugeordnet sind.", "Optional state entities associated with this device."],
+    operation_modes: ["Zuordnung eines EOS-Modus zu einem HA-Ziel. EOS-Modi stammen aus dem aktuellen Plan.", "Map an EOS mode to an HA target. EOS modes come from the current plan."],
+    control_min: ["Kleinster zulässiger Anforderungswert in der Einheit der Steuer-Entität.", "Smallest allowed request in the control entity's unit."],
+    control_max: ["Größter zulässiger Anforderungswert; überschreitet niemals DLM-Grenzen.", "Largest allowed request; never overrides DLM limits."],
+    control_step: ["Kleinste gültige Änderung gemäß der Steuer-Entität.", "Smallest valid change accepted by the control entity."],
+    control_unit: ["Einheit der Sollwerte, zum Beispiel A oder %. Sie wird nicht umgerechnet.", "Setpoint unit, such as A or %. No conversion is performed."],
+    soc_entity_id: ["Aktueller Batterieladestand in Prozent.", "Current battery state of charge in percent."],
+    manual_override_entity_id: ["Optionaler Schalter, der automatische Aktionen sperrt.", "Optional switch that blocks automatic actions."],
+    minimum_reserve_soc: ["Entladen wird bei oder unter diesem Ladestand verhindert.", "Discharge is blocked at or below this state of charge."],
+    discharge_mode_ids: ["EOS-Modi, die entladen können und daher die Reserveprüfung auslösen.", "EOS modes that can discharge and therefore trigger reserve checks."],
+    minimum_on_seconds: ["Mindestlaufzeit für schaltbare Wärmegeräte.", "Minimum run time for switchable thermal devices."],
+    minimum_off_seconds: ["Mindestpause für schaltbare Wärmegeräte.", "Minimum off time for switchable thermal devices."],
+    enabled: ["Erlaubt die Ausführung. Neue Geräte bleiben standardmäßig deaktiviert.", "Allows execution. New devices remain disabled by default."],
+    power_entity_id: ["Optionaler Fronius-Leistungssensor in W oder kW.", "Optional Fronius power sensor in W or kW."],
+    availability_entity_id: ["Optionaler Verfügbarkeitssensor des Speichers.", "Optional storage availability sensor."],
+    mode_entity_id: ["Fronius-Ausgang für die Auswahl eines Betriebsmodus.", "Fronius output used to select an operating mode."],
+    charge_limit_entity_id: ["Fronius-Ladeleistungsgrenze.", "Fronius charge power limit."],
+    discharge_limit_entity_id: ["Fronius-Entladeleistungsgrenze.", "Fronius discharge power limit."],
+    grid_charge_entity_id: ["Fronius-Netzladewert.", "Fronius grid-charge setpoint."],
+    grid_discharge_entity_id: ["Fronius-Netzeinspeisungswert.", "Fronius grid-feed setpoint."],
+    reserve_entity_id: ["Fronius-Batteriereserve; darf die konfigurierte Mindestreserve nicht unterschreiten.", "Fronius battery reserve; cannot go below the configured minimum."],
+    target_soc_percentage: ["Ziel-Ladestand, den EOS bis zur Abfahrt erreichen soll.", "Target state of charge EOS should reach by departure."],
+    max_soc_percentage: ["Optionale obere Ladegrenze; muss mindestens dem Ziel-SoC entsprechen.", "Optional upper charge limit; must be at least the target SoC."],
+    departure_datetime: ["Zeitpunkt, bis zu dem das Ladeziel erreicht werden soll.", "Deadline by which the charge target should be reached."],
+    charge_start_datetime: ["Frühester erlaubter Ladebeginn.", "Earliest allowed charging start."],
+    battery_capacity_kwh: ["Fahrzeugkapazität; wird als nominal_capacity_wh an EOS übergeben.", "Vehicle capacity; sent to EOS as nominal_capacity_wh."],
+    charge_rates: ["Optionaler EOS-Faktor pro Stunde (0 bis 1); leer lässt EOS-Vorgaben unverändert.", "Optional EOS factor per hour (0 to 1); blank leaves EOS settings unchanged."],
+    nominal_capacity_wh: ["Batteriekapazität in Wh, falls das gewählte EOS-Profil keine Kapazität vorgibt.", "Battery capacity in Wh if the selected EOS profile does not provide one."],
+    availability_entity_id_vehicle: ["Optionaler binary_sensor: on bedeutet, das Fahrzeug ist verfügbar.", "Optional binary_sensor: on means the vehicle is available."],
+  },
   wallboxDraftHint: [
     "Wallboxen werden ausschließlich über eine Stromanforderung an DLM angebunden. DLM bleibt für Stromgrenzen und die physische Steuerung zuständig. Zum Aktivieren müssen DLM-Anforderung, Status, zugeteilter Strom, gemessene Leistung und die EOS-Moduszuordnung konfiguriert sein.",
     "Wallboxes connect only through a current request to DLM. DLM remains responsible for current limits and physical control. To enable it, configure the DLM request, health, granted current, measured power, and EOS mode mapping.",
@@ -489,15 +605,15 @@ const L = {
   name: ["Name", "Name"],
   device_type: ["Gerätetyp", "Device type"],
   eos_resource_id: ["EOS-Ressourcen-ID", "EOS resource ID"],
-  eos_settings: ["EOS-Geräteeinstellungen (JSON)", "EOS device settings (JSON)"],
+  nominal_capacity_wh: ["EOS-Nennkapazität (Wh)", "EOS nominal capacity (Wh)"],
   adopt_existing_eos: ["Vorhandenen EOS-Eintrag ausdrücklich übernehmen", "Explicitly adopt existing EOS entry"],
   control_type: ["Steuerung", "Control type"],
   control_entity_id: ["Steuer-Entität", "Control entity"],
   dlm_health_entity_id: ["DLM-Status (binary_sensor)", "DLM health (binary_sensor)"],
   dlm_granted_current_entity_id: ["DLM zugeteilter Strom", "DLM granted current"],
   actual_power_entity_id: ["Gemessene Leistung", "Measured power"],
-  state_entity_ids: ["Zustands-Entitäten (kommagetrennt)", "State entities (comma separated)"],
-  operation_modes: ["Betriebsmodi (JSON)", "Operation modes (JSON)"],
+  state_entity_ids: ["Zustands-Entitäten", "State entities"],
+  operation_modes: ["EOS-Modus-Zuordnung", "EOS mode mapping"],
   control_min: ["Steuerung min.", "Control min"],
   control_max: ["Steuerung max.", "Control max"],
   control_step: ["Schrittweite", "Control step"],
@@ -505,7 +621,7 @@ const L = {
   soc_entity_id: ["SoC-Sensor", "SoC sensor"],
   manual_override_entity_id: ["Manuelle Übersteuerung (switch)", "Manual override (switch)"],
   minimum_reserve_soc: ["Mindest-Reserve SoC (%)", "Minimum reserve SoC (%)"],
-  discharge_mode_ids: ["Entlade-Modi (kommagetrennt)", "Discharge modes (comma separated)"],
+  discharge_mode_ids: ["Entlade-Modi", "Discharge modes"],
   minimum_on_seconds: ["Mindest-Einschaltzeit (s)", "Minimum on time (s)"],
   minimum_off_seconds: ["Mindest-Ausschaltzeit (s)", "Minimum off time (s)"],
   enabled: ["Aktiv (Ausführung erlaubt)", "Enabled (execution allowed)"],
@@ -524,13 +640,13 @@ const L = {
   departure_datetime: ["Abfahrt", "Departure"],
   charge_start_datetime: ["Ladebeginn", "Charge start"],
   battery_capacity_kwh: ["Batteriekapazität (kWh)", "Battery capacity (kWh)"],
-  charge_rates: ["Ladefaktoren (JSON-Liste)", "Charge rates (JSON list)"],
+  charge_rates: ["Stundenweise Ladefaktoren (0–1)", "Hourly charge factors (0–1)"],
   noItems: ["Keine Einträge.", "No entries."],
   select: ["Auswählen…", "Select…"],
 };
 
 const DEVICE_TYPES = ["battery", "vehicle", "wallbox", "heat_pump", "water_heater", "heating_element", "generic_load"];
-const CONTROL_TYPES = ["monitor_only", "select_mode", "number_factor", "switch_factor", "dlm_current"];
+const CONTROL_TYPES = ["monitor_only", "select_mode", "number_factor", "switch_factor", "dlm_current", "fronius"];
 const OVERRIDE = ["switch", "input_boolean"];
 const OPTION_LABELS = {
   device_type: {
@@ -548,22 +664,23 @@ const OPTION_LABELS = {
     number_factor: ["Zahlenwert setzen", "Set numeric value"],
     switch_factor: ["Schalter setzen", "Set switch"],
     dlm_current: ["DLM-Stromanforderung (A)", "DLM current request (A)"],
+    fronius: ["Fronius GEN24 / BYD", "Fronius GEN24 / BYD"],
   },
 };
 
 const DEVICE_FIELDS = [
   { key: "name", required: true },
   { key: "device_type", type: "select", options: DEVICE_TYPES, required: true },
-  { key: "eos_resource_id", onlyNew: true, required: true },
-  { key: "eos_settings", type: "json" },
+  { key: "eos_resource_id", type: "eos_resource", onlyNew: true, required: true },
+  { key: "nominal_capacity_wh", type: "number" },
   { key: "adopt_existing_eos", type: "checkbox" },
   { key: "control_type", type: "select", options: CONTROL_TYPES },
   { key: "control_entity_id", type: "entity" },
   { key: "dlm_health_entity_id", type: "entity", domains: ["binary_sensor"] },
   { key: "dlm_granted_current_entity_id", type: "entity", domains: ["sensor"] },
   { key: "actual_power_entity_id", type: "entity", domains: ["sensor"] },
-  { key: "state_entity_ids", type: "list" },
-  { key: "operation_modes", type: "json" },
+  { key: "state_entity_ids", type: "multi_entity" },
+  { key: "operation_modes", type: "mode_mapping" },
   { key: "control_min", type: "number" },
   { key: "control_max", type: "number" },
   { key: "control_step", type: "number" },
@@ -571,18 +688,13 @@ const DEVICE_FIELDS = [
   { key: "soc_entity_id", type: "entity", domains: ["sensor"] },
   { key: "manual_override_entity_id", type: "entity", domains: OVERRIDE },
   { key: "minimum_reserve_soc", type: "number" },
-  { key: "discharge_mode_ids", type: "list" },
+  { key: "discharge_mode_ids", type: "mode_multiselect" },
   { key: "minimum_on_seconds", type: "number" },
   { key: "minimum_off_seconds", type: "number" },
   { key: "enabled", type: "checkbox" },
 ];
 
 const FRONIUS_FIELDS = [
-  { key: "name", required: true },
-  { key: "eos_resource_id", onlyNew: true, required: true },
-  { key: "eos_settings", type: "json" },
-  { key: "adopt_existing_eos", type: "checkbox" },
-  { key: "soc_entity_id", type: "entity", domains: ["sensor"] },
   { key: "power_entity_id", type: "entity", domains: ["sensor"] },
   { key: "availability_entity_id", type: "entity", domains: ["binary_sensor"] },
   { key: "mode_entity_id", type: "entity", domains: ["select"] },
@@ -591,25 +703,20 @@ const FRONIUS_FIELDS = [
   { key: "grid_charge_entity_id", type: "entity", domains: ["number"] },
   { key: "grid_discharge_entity_id", type: "entity", domains: ["number"] },
   { key: "reserve_entity_id", type: "entity", domains: ["number"] },
-  { key: "manual_override_entity_id", type: "entity", domains: OVERRIDE },
-  { key: "minimum_reserve_soc", type: "number" },
-  { key: "operation_modes", type: "json" },
-  { key: "enabled", type: "checkbox" },
 ];
 
 const VEHICLE_FIELDS = [
-  { key: "vehicle_id", onlyNew: true, required: true },
+  { key: "vehicle_id", type: "vehicle_id", onlyNew: true, required: true },
   { key: "name", required: true },
   { key: "charger_device_id", type: "wallbox" },
   { key: "soc_entity_id", type: "entity", domains: ["sensor"] },
-  { key: "availability_entity_id", type: "entity", domains: ["binary_sensor"] },
+  { key: "availability_entity_id", type: "entity", domains: ["binary_sensor"], helpKey: "availability_entity_id_vehicle" },
   { key: "target_soc_percentage", type: "number", required: true },
   { key: "max_soc_percentage", type: "number" },
   { key: "departure_datetime", type: "datetime" },
   { key: "charge_start_datetime", type: "datetime" },
   { key: "battery_capacity_kwh", type: "number" },
-  { key: "charge_rates", type: "json" },
-  { key: "eos_settings", type: "json" },
+  { key: "charge_rates", type: "hourly_rates" },
   { key: "adopt_existing_eos", type: "checkbox" },
 ];
 
@@ -618,6 +725,20 @@ const EDITOR = {
     const entry = L[key];
     if (!entry) return key;
     return (this._hass?.language || "en").startsWith("de") ? entry[0] : entry[1];
+  },
+
+  _generatedId(name, used) {
+    const base =
+      name
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "device";
+    let candidate = base;
+    let suffix = 2;
+    while (used.has(candidate)) candidate = `${base}-${suffix++}`;
+    return candidate;
   },
 
   async _openSettings() {
@@ -667,8 +788,9 @@ const EDITOR = {
     const name = `name="${field.key}"`;
     const req = field.required ? " required" : "";
     const star = field.required ? " *" : "";
+    const help = this._fieldHelp(field);
     if (field.type === "checkbox") {
-      return `<label class="check"><input ${name} type="checkbox" ${value ? "checked" : ""}> ${label}</label>`;
+      return `<label class="check"><input ${name} type="checkbox" ${value ? "checked" : ""}> ${label}<small class="muted">${help}</small></label>`;
     }
     let control;
     if (field.type === "select") {
@@ -676,7 +798,7 @@ const EDITOR = {
         field.key === "control_type"
           ? this._controlOptions(this._dialog.values.device_type)
           : field.options;
-      control = `<select ${name}${req}><option value="" ${value ? "" : "selected"} disabled>${this._l("select")}</option>${options
+      control = `<select ${name}${req} data-rerender><option value="" ${value ? "" : "selected"} disabled>${this._l("select")}</option>${options
         .map((o) => `<option value="${o}" ${o === value ? "selected" : ""}>${this._optionLabel(field.key, o)}</option>`)
         .join("")}</select>`;
     } else if (field.type === "wallbox") {
@@ -690,24 +812,45 @@ const EDITOR = {
         .map((d) => `<option value="${esc(d.device_id)}" ${d.device_id === value ? "selected" : ""}>${esc(d.name)}</option>`)
         .join("")}</select>`;
     } else if (field.type === "entity") {
-      const group = (field.domains || ["any"]).join("|");
-      control = `<input ${name} list="ent-${esc(group)}" value="${esc(value ?? "")}">`;
+      control = this._entitySelect(
+        field.domains || this._controlEntityDomains(field.key),
+        value,
+        false,
+        field.key,
+      );
+    } else if (field.type === "multi_entity") {
+      control = this._entitySelect([], value, true, field.key);
+    } else if (field.type === "mode_multiselect") {
+      control = this._modeMultiSelect(value, field.key);
+    } else if (field.type === "eos_resource") {
+      control = this._eosResourceSelect(value);
+    } else if (field.type === "mode_mapping") {
+      control = this._modeMappingEditor(value);
+    } else if (field.type === "hourly_rates") {
+      control = this._hourlyRatesEditor(value);
+    } else if (field.type === "vehicle_id") {
+      control = `<div class="inline"><input ${name} value="${esc(value ?? "")}"${req}><button type="button" class="secondary" data-action="generate-vehicle-id">${this._l("generateId")}</button></div>`;
     } else if (field.type === "number") {
-      control = `<input ${name} type="number" step="any" value="${esc(value ?? "")}"${req}>`;
+      control = `<input ${name} type="number" step="${field.step ?? "any"}" ${field.min !== undefined ? `min="${field.min}"` : ""} ${field.max !== undefined ? `max="${field.max}"` : ""} value="${esc(value ?? "")}"${req}>`;
     } else if (field.type === "datetime") {
       control = `<input ${name} type="datetime-local" value="${this._localInput(value)}">`;
-    } else if (field.type === "json") {
-      control = `<textarea ${name} rows="4">${esc(value ?? "")}</textarea>`;
     } else {
       control = `<input ${name} value="${esc(value ?? "")}"${req}>`;
     }
-    return `<label>${label}${star}${control}</label>`;
+    if (["mode_mapping", "hourly_rates", "eos_resource"].includes(field.type)) {
+      return `<div class="field"><span>${label}${star}</span>${control}<small class="muted">${help}</small></div>`;
+    }
+    return `<label>${label}${star}${control}<small class="muted">${help}</small></label>`;
   },
 
   _controlOptions(deviceType) {
-    return deviceType === "wallbox"
-      ? ["monitor_only", "dlm_current"]
-      : CONTROL_TYPES.filter((controlType) => controlType !== "dlm_current");
+    if (deviceType === "wallbox") return ["monitor_only", "dlm_current"];
+    if (deviceType === "battery") {
+      return [...CONTROL_TYPES.filter((type) => type !== "dlm_current"), "fronius"];
+    }
+    return CONTROL_TYPES.filter(
+      (controlType) => !["dlm_current", "fronius"].includes(controlType),
+    );
   },
 
   _optionLabel(field, value) {
@@ -716,11 +859,170 @@ const EDITOR = {
     return labels[(this._hass?.language || "en").startsWith("de") ? 0 : 1];
   },
 
+  _fieldHelp(field) {
+    const help = L.help[field.helpKey || field.key];
+    if (!help) return "";
+    return help[(this._hass?.language || "en").startsWith("de") ? 0 : 1];
+  },
+
+  _entitySelect(domains = [], value, multiple = false, fieldName) {
+    const selected = new Set(
+      multiple ? (Array.isArray(value) ? value : []) : value ? [value] : [],
+    );
+    const entities = Object.keys(this._hass?.states || {})
+      .filter((entityId) => !domains.length || domains.includes(entityId.split(".")[0]))
+      .sort();
+    for (const entityId of selected) {
+      if (!entities.includes(entityId)) entities.push(entityId);
+    }
+    const rerender =
+      fieldName === "control_entity_id" ||
+      [
+        "mode_entity_id",
+        "charge_limit_entity_id",
+        "discharge_limit_entity_id",
+        "grid_charge_entity_id",
+        "grid_discharge_entity_id",
+        "reserve_entity_id",
+      ].includes(fieldName);
+    return `<select name="${fieldName}" ${multiple ? 'multiple size="5"' : ""} ${multiple ? 'data-multiple="true"' : ""} ${rerender ? "data-rerender" : ""}>${
+      multiple ? "" : `<option value="">${this._l("select")}</option>`
+    }${entities
+      .map((entityId) => {
+        const state = this._hass?.states?.[entityId];
+        const friendlyName = state?.attributes?.friendly_name || entityId;
+        const unit = state?.attributes?.unit_of_measurement;
+        const description = `${friendlyName} — ${entityId}${unit ? ` (${unit})` : ""}`;
+        return `<option value="${esc(entityId)}" ${selected.has(entityId) ? "selected" : ""}>${esc(description)}</option>`;
+      })
+      .join("")}</select>`;
+  },
+
+  _controlEntityDomains(fieldName) {
+    if (fieldName !== "control_entity_id") return [];
+    return {
+      select_mode: ["select"],
+      number_factor: ["number", "input_number"],
+      switch_factor: ["switch", "input_boolean"],
+      dlm_current: ["number"],
+    }[this._dialog.values.control_type] || [];
+  },
+
+  _eosResourceOptions() {
+    return this._editConfig?.eos_resources || [];
+  },
+
+  _eosResourceSelect(value) {
+    const resources = this._eosResourceOptions().map((resource) => resource.resource_id);
+    if (value && !resources.includes(value)) resources.push(value);
+    const isCustom = Boolean(value) && !this._eosResourceOptions().some(
+      (resource) => resource.resource_id === value,
+    );
+    const generate =
+      this._dialog.values.device_type === "battery" && !this._dialog.id;
+    return `<select name="eos_resource_id" data-rerender>
+      <option value="">${this._l("select")}</option>
+      ${resources.map((resource) => `<option value="${esc(resource)}" ${resource === value && !isCustom ? "selected" : ""}>${esc(resource)}</option>`).join("")}
+      <option value="__custom__" ${isCustom ? "selected" : ""}>${this._l("manualId")}</option>
+    </select>
+    <div class="inline"><input name="eos_resource_id_custom" data-custom-resource value="${esc(isCustom ? value : "")}" placeholder="${this._l("manualId")}" ${isCustom ? "" : "hidden"}>
+    ${generate ? `<button type="button" class="secondary" data-action="generate-resource-id">${this._l("generateId")}</button>` : ""}</div>`;
+  },
+
+  _modeOptions(resourceId, currentModes = []) {
+    const resource = this._eosResourceOptions().find(
+      (item) => item.resource_id === resourceId,
+    );
+    return [...new Set([...(resource?.operation_mode_ids || []), ...currentModes])].sort();
+  },
+
+  _modeSelect(current) {
+    const modes = this._modeOptions(
+      this._dialog.values.eos_resource_id,
+      current ? [current] : [],
+    );
+    const custom = Boolean(current) && !modes.includes(current);
+    return `<select data-map-mode data-rerender>
+      <option value="">${this._l("select")}</option>
+      ${modes.map((mode) => `<option value="${esc(mode)}" ${mode === current && !custom ? "selected" : ""}>${esc(mode)}</option>`).join("")}
+      <option value="__custom__" ${custom ? "selected" : ""}>${this._l("manualId")}</option>
+    </select><input data-map-mode-custom value="${esc(custom ? current : "")}" placeholder="${this._l("manualId")}" ${custom ? "" : "hidden"}>`;
+  },
+
+  _modeMappingEditor(value) {
+    const mappings = value && typeof value === "object" ? value : {};
+    const rows = Object.entries(mappings);
+    return `<div class="mode-mappings" data-mode-mappings>
+      ${rows.map(([mode, target]) => this._modeMappingRow(mode, target)).join("")}
+      <button type="button" class="secondary" data-action="add-mode-row">${this._l("addMapping")}</button>
+    </div>`;
+  },
+
+  _modeMappingRow(mode, target) {
+    const controlType = this._dialog.values.control_type;
+    const fronius = controlType === "fronius";
+    if (!fronius) {
+      let targetControl = "";
+      if (controlType === "select_mode") {
+        const entity = this._hass?.states?.[this._dialog.values.control_entity_id];
+        const options = [...(entity?.attributes?.options || [])];
+        if (target && !options.includes(target)) options.push(target);
+        targetControl = `<select data-map-target><option value="">${this._l("select")}</option>${options.map((option) => `<option value="${esc(option)}" ${option === target ? "selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
+      } else if (controlType === "switch_factor") {
+        targetControl = `<select data-map-target><option value="true" ${target === true ? "selected" : ""}>${this._l("on")}</option><option value="false" ${target === false ? "selected" : ""}>${this._l("off")}</option></select>`;
+      } else {
+        targetControl = `<input data-map-target type="number" min="${esc(this._dialog.values.control_min ?? "")}" max="${esc(this._dialog.values.control_max ?? "")}" step="${esc(this._dialog.values.control_step ?? "any")}" value="${esc(target ?? "")}" placeholder="${this._l("target")}">`;
+      }
+      return `<div class="mode-map-row" data-mode-row>${this._modeSelect(mode === "__new__" ? "" : mode)}${targetControl}<button type="button" class="secondary" data-action="remove-mode-row">${this._l("remove")}</button></div>`;
+    }
+
+    const mapping = target && typeof target === "object" ? target : {};
+    const outputs = ["mode", "charge_limit", "discharge_limit", "grid_charge", "grid_discharge", "reserve"]
+      .filter((output) => this._dialog.values[`${output}_entity_id`]);
+    const selectedOutput = mapping.output || outputs[0] || "";
+    const entityId = this._dialog.values[`${selectedOutput}_entity_id`];
+    const entity = this._hass?.states?.[entityId];
+    let targetControl;
+    if (selectedOutput === "mode") {
+      const options = [...(entity?.attributes?.options || [])];
+      if (mapping.value && !options.includes(mapping.value)) options.push(mapping.value);
+      targetControl = `<select data-map-target><option value="">${this._l("select")}</option>${options.map((option) => `<option value="${esc(option)}" ${option === mapping.value ? "selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
+    } else {
+      const unitOptions = ["W", "kW", "%"];
+      targetControl = `<input data-map-target type="number" step="any" value="${esc(mapping.value ?? "")}"><select data-map-unit>${unitOptions.map((unit) => `<option value="${unit}" ${unit === mapping.unit ? "selected" : ""}>${unit}</option>`).join("")}</select>`;
+    }
+    return `<div class="mode-map-row" data-mode-row>${this._modeSelect(mode === "__new__" ? "" : mode)}<select data-map-output data-rerender><option value="">${this._l("select")}</option>${outputs.map((output) => `<option value="${output}" ${output === selectedOutput ? "selected" : ""}>${this._l(`${output}_entity_id`)}</option>`).join("")}</select>${targetControl}<button type="button" class="secondary" data-action="remove-mode-row">${this._l("remove")}</button></div>`;
+  },
+
+  _modeMultiSelect(value, fieldName) {
+    const currentModes = Array.isArray(value) ? value : [];
+    const modes = this._modeOptions(
+      this._dialog.values.eos_resource_id,
+      currentModes,
+    );
+    return `<select name="${fieldName}" multiple size="4">${modes.map((mode) => `<option value="${esc(mode)}" ${currentModes.includes(mode) ? "selected" : ""}>${esc(mode)}</option>`).join("")}</select>`;
+  },
+
+  _hourlyRatesEditor(value) {
+    const rates = Array.isArray(value) ? value : [];
+    return `<div class="hourly-rates">${Array.from({ length: 24 }, (_, hour) => {
+      const rate = rates[hour];
+      return `<label>${String(hour).padStart(2, "0")}:00<input data-rate-hour="${hour}" type="number" min="0" max="1" step="any" value="${esc(rate ?? "")}"></label>`;
+    }).join("")}</div>`;
+  },
+
   _deviceFields(values) {
     const { device_type: deviceType, control_type: controlType } = values;
     const thermalTypes = ["heat_pump", "water_heater", "heating_element"];
-    return DEVICE_FIELDS.filter((field) => {
-      if (["eos_settings", "adopt_existing_eos"].includes(field.key)) {
+    const fields = [
+      ...DEVICE_FIELDS,
+      ...(controlType === "fronius" ? FRONIUS_FIELDS : []),
+    ];
+    return fields.filter((field) => {
+      if (field.key === "adopt_existing_eos") {
+        return ["battery", "vehicle"].includes(deviceType);
+      }
+      if (field.key === "nominal_capacity_wh") {
         return deviceType === "battery";
       }
       if (
@@ -747,19 +1049,33 @@ const EDITOR = {
         return thermalTypes.includes(deviceType) && controlType === "switch_factor";
       }
       if (field.key === "control_entity_id") {
+        return !["monitor_only", "fronius"].includes(controlType);
+      }
+      if (
+        ["control_min", "control_max", "control_step", "control_unit"].includes(
+          field.key,
+        )
+      ) {
+        return !["monitor_only", "fronius"].includes(controlType);
+      }
+      if (
+        ["operation_modes", "manual_override_entity_id"].includes(field.key)
+      ) {
         return controlType !== "monitor_only";
       }
       if (
         [
-          "operation_modes",
-          "control_min",
-          "control_max",
-          "control_step",
-          "control_unit",
-          "manual_override_entity_id",
+          "power_entity_id",
+          "availability_entity_id",
+          "mode_entity_id",
+          "charge_limit_entity_id",
+          "discharge_limit_entity_id",
+          "grid_charge_entity_id",
+          "grid_discharge_entity_id",
+          "reserve_entity_id",
         ].includes(field.key)
       ) {
-        return controlType !== "monitor_only";
+        return controlType === "fronius";
       }
       return true;
     });
@@ -767,26 +1083,24 @@ const EDITOR = {
 
   _editorValues(kind, item) {
     if (!item) {
-      if (kind === "vehicle") return { eos_settings: "{}" };
-      if (kind === "wallbox") {
-        return {
-          control_type: "dlm_current",
-          device_type: "wallbox",
-          operation_modes: "{}",
-          enabled: false,
-          eos_settings: "{}",
-        };
+      if (kind === "vehicle") {
+        return { charge_rates: null, adopt_existing_eos: false };
       }
-      return kind === "fronius"
-        ? { minimum_reserve_soc: 10, operation_modes: "{}", enabled: false, eos_settings: "{}" }
-        : { control_type: "monitor_only", device_type: "generic_load", operation_modes: "{}", enabled: false, eos_settings: "{}" };
+      return {
+        control_type: "monitor_only",
+        device_type: "generic_load",
+        operation_modes: {},
+        enabled: false,
+        minimum_reserve_soc: 10,
+      };
     }
     const values = { ...item };
-    for (const key of ["state_entity_ids", "discharge_mode_ids"]) {
-      if (Array.isArray(values[key])) values[key] = values[key].join(", ");
+    if (item.device_type === "battery") {
+      values.nominal_capacity_wh =
+        item.eos_settings?.profile_adjustment?.nominal_capacity_wh ?? null;
     }
-    for (const key of ["operation_modes", "charge_rates", "eos_settings"]) {
-      if (values[key] && typeof values[key] === "object") values[key] = JSON.stringify(values[key]);
+    if (item.control_type === "fronius") {
+      values.control_type = "fronius";
     }
     return values;
   },
@@ -797,8 +1111,9 @@ const EDITOR = {
     const fields =
       dialog.kind === "device"
         ? this._deviceFields(dialog.values)
-        : { fronius: FRONIUS_FIELDS, vehicle: VEHICLE_FIELDS }[dialog.kind];
-    const managedType = dialog.kind === "vehicle" ? "vehicle" : dialog.kind === "fronius" ? "battery" : dialog.values.device_type;
+        : VEHICLE_FIELDS;
+    const managedType =
+      dialog.kind === "vehicle" ? "vehicle" : dialog.values.device_type;
     const controlType = dialog.values.control_type;
     const dlmNeedsCompleteMapping =
       controlType === "dlm_current" &&
@@ -827,8 +1142,6 @@ const EDITOR = {
     }
     const body = fields
       .filter((field) => !field.onlyNew || !dialog.id)
-      .filter((field) => field.key !== "eos_settings" || ["battery", "vehicle"].includes(managedType))
-      .filter((field) => field.key !== "adopt_existing_eos" || ["battery", "vehicle"].includes(managedType))
       .map((field) =>
         this._fieldHtml(
           { ...field, required: field.required || requiredFields.has(field.key) },
@@ -837,11 +1150,7 @@ const EDITOR = {
       )
       .join("");
     const title = {
-      device:
-        !dialog.id && managedType === "wallbox"
-          ? this._l("addWallbox")
-          : this._l("addDevice"),
-      fronius: this._l("addFronius"),
+      device: this._l("addDevice"),
       vehicle: this._l("addVehicle"),
     }[dialog.kind];
     const hint =
@@ -851,7 +1160,7 @@ const EDITOR = {
     return `<div class="overlay"><form class="dialog" data-dialog>
       <h2>${dialog.id ? this._l("edit") : title}</h2>
       ${dialog.error ? `<div class="banner error">${esc(dialog.error)}</div>` : ""}
-      ${["battery", "vehicle"].includes(managedType) ? `<p class="muted">${this._l("eosSettingsHint")}</p>` : ""}
+      ${dialog.kind === "device" ? `<p class="muted">${this._l("eosSettingsHint")}</p>` : ""}
       ${hint}
       <div class="form">${body}</div>
       <div class="actions">
@@ -938,9 +1247,7 @@ const EDITOR = {
       </div>
       <h2>${this._l("devices")}</h2>
       <div class="card">${devices}
-        <div class="row-actions pad"><button data-action="add-wallbox">${this._l("addWallbox")}</button>
-        <button data-action="add-device">${this._l("addDevice")}</button>
-        <button data-action="add-fronius">${this._l("addFronius")}</button></div></div>
+        <div class="row-actions pad"><button data-action="add-device">${this._l("addDevice")}</button></div></div>
       <h2>${this._l("vehicles")}</h2>
       <div class="card">${vehicles}
         <div class="row-actions pad"><button data-action="add-vehicle">${this._l("addVehicle")}</button></div></div>
@@ -956,10 +1263,62 @@ const EDITOR = {
       if (!el) continue;
       if (field.type === "checkbox") out[field.key] = el.checked;
       else if (field.type === "number") out[field.key] = el.value === "" ? null : Number(el.value);
-      else if (field.type === "list") out[field.key] = el.value.split(",").map((v) => v.trim()).filter(Boolean);
+      else if (field.type === "multi_entity" || field.type === "mode_multiselect") {
+        out[field.key] = [...el.selectedOptions].map((option) => option.value);
+      } else if (field.type === "eos_resource") {
+        out[field.key] =
+          el.value === "__custom__"
+            ? form.querySelector("[data-custom-resource]")?.value.trim() || ""
+            : el.value;
+      } else if (field.type === "mode_mapping") {
+        out[field.key] = this._collectModeMappings(form);
+      } else if (field.type === "hourly_rates") {
+        const inputs = [...form.querySelectorAll("[data-rate-hour]")];
+        const rates = inputs.map((input) =>
+          input.value === "" ? null : Number(input.value),
+        );
+        out[field.key] = rates.every((rate) => rate === null) ? null : rates;
+      } else if (field.type === "vehicle_id") out[field.key] = el.value.trim();
       else out[field.key] = el.value.trim();
     }
     return out;
+  },
+
+  _collectModeMappings(form) {
+    const mappings = {};
+    for (const row of form.querySelectorAll("[data-mode-row]")) {
+      const modeSelect = row.querySelector("[data-map-mode]");
+      const modeId =
+        modeSelect.value === "__custom__"
+          ? row.querySelector("[data-map-mode-custom]").value.trim()
+          : modeSelect.value;
+      if (!modeId) continue;
+      const target = row.querySelector("[data-map-target]");
+      if (this._dialog.values.control_type === "fronius") {
+        const value = target.value === "" ? null : target.value;
+        const output = row.querySelector("[data-map-output]").value;
+        mappings[modeId] = {
+          output,
+          value:
+            target.tagName === "SELECT" || value === null
+              ? value
+              : Number(value),
+          unit: row.querySelector("[data-map-unit]")?.value ?? null,
+        };
+      } else {
+        let value = target.value;
+        if (this._dialog.values.control_type === "switch_factor") {
+          value = value === "true";
+        } else if (
+          this._dialog.values.control_type === "number_factor" ||
+          this._dialog.values.control_type === "dlm_current"
+        ) {
+          value = value === "" ? null : Number(value);
+        }
+        mappings[modeId] = value;
+      }
+    }
+    return mappings;
   },
 
   async _call(type, payload, successKey = "saved") {
@@ -1013,13 +1372,58 @@ const EDITOR = {
       return;
     }
     if (action === "add-device") this._dialog = { kind: "device", id: "", values: this._editorValues("device") };
-    else if (action === "add-wallbox") this._dialog = { kind: "device", id: "", values: this._editorValues("wallbox") };
-    else if (action === "add-fronius") this._dialog = { kind: "fronius", id: "", values: this._editorValues("fronius") };
     else if (action === "add-vehicle") this._dialog = { kind: "vehicle", id: "", values: this._editorValues("vehicle") };
+    else if (action === "generate-resource-id" || action === "generate-vehicle-id") {
+      const form = this.shadowRoot.querySelector("[data-dialog]");
+      const name = form.querySelector('[name="name"]')?.value || "";
+      const used = new Set([
+        ...(cfg?.devices || []).map((device) => device.eos_resource_id),
+        ...(cfg?.vehicles || []).map((vehicle) => vehicle.vehicle_id),
+        ...this._eosResourceOptions().map((resource) => resource.resource_id),
+      ]);
+      const generated = this._generatedId(name, used);
+      if (action === "generate-resource-id") {
+        const select = form.querySelector('[name="eos_resource_id"]');
+        const custom = form.querySelector("[data-custom-resource]");
+        select.value = "__custom__";
+        custom.value = generated;
+        custom.hidden = false;
+        this._dialog.values.eos_resource_id = generated;
+      } else {
+        form.querySelector('[name="vehicle_id"]').value = generated;
+        this._dialog.values.vehicle_id = generated;
+      }
+    } else if (
+      action === "add-mode-row" ||
+      action === "remove-mode-row"
+    ) {
+      const form = this.shadowRoot.querySelector("[data-dialog]");
+      const fields =
+        this._dialog.kind === "device"
+          ? this._deviceFields(this._dialog.values)
+          : VEHICLE_FIELDS;
+      const mappings = this._collectModeMappings(form);
+      if (action === "add-mode-row") mappings.__new__ = "";
+      else {
+        const row = button.closest("[data-mode-row]");
+        const modeSelect = row.querySelector("[data-map-mode]");
+        const mode =
+          modeSelect.value === "__custom__"
+            ? row.querySelector("[data-map-mode-custom]").value
+            : modeSelect.value;
+        delete mappings[mode];
+        if (!mode) delete mappings.__new__;
+      }
+      this._dialog.values = {
+        ...this._dialog.values,
+        ...this._collect(fields, form),
+        operation_modes: mappings,
+      };
+    }
     else if (action === "edit-device") {
       const device = cfg.devices.find((d) => d.device_id === item.dataset.id);
       this._dialog = {
-        kind: device.control_type === "fronius" ? "fronius" : "device",
+        kind: "device",
         id: device.device_id,
         values: this._editorValues("device", device),
       };
@@ -1049,13 +1453,45 @@ const EDITOR = {
     } else if (action === "save-dialog") {
       const form = this.shadowRoot.querySelector("[data-dialog]");
       const dialog = this._dialog;
-      const fields = { device: DEVICE_FIELDS, fronius: FRONIUS_FIELDS, vehicle: VEHICLE_FIELDS }[dialog.kind];
-      const values = this._collect(fields, form);
-      dialog.values = { ...dialog.values, ...values };
+      const fields =
+        dialog.kind === "device"
+          ? this._deviceFields(dialog.values)
+          : VEHICLE_FIELDS;
+      const collected = this._collect(fields, form);
+      const values = { ...dialog.values, ...collected };
+      if (dialog.kind === "device" && values.device_type === "battery") {
+        const existingSettings = values.eos_settings || {};
+        const existingAdjustment = existingSettings.profile_adjustment || {};
+        const capacity = values.nominal_capacity_wh;
+        const profileAdjustment = { ...existingAdjustment };
+        if (capacity === null || capacity === "") {
+          delete profileAdjustment.nominal_capacity_wh;
+        } else {
+          profileAdjustment.nominal_capacity_wh = Number(capacity);
+        }
+        values.eos_settings = {
+          ...existingSettings,
+          ...(Object.keys(profileAdjustment).length
+            ? { profile_adjustment: profileAdjustment }
+            : {}),
+        };
+        if (!Object.keys(profileAdjustment).length) {
+          delete values.eos_settings.profile_adjustment;
+        }
+        delete values.nominal_capacity_wh;
+      }
+      if (
+        values.charge_rates &&
+        values.charge_rates.some((rate) => rate === null)
+      ) {
+        dialog.error = this._l("chargeRatesIncomplete");
+        this._render();
+        return;
+      }
+      dialog.values = values;
       if (dialog.kind === "vehicle") {
         await this._call("save_vehicle", { vehicle_id: dialog.id, vehicle: values });
       } else {
-        if (dialog.kind === "fronius") Object.assign(values, { device_type: "battery", control_type: "fronius" });
         await this._call("save_device", { device_id: dialog.id, device: values });
       }
     } else if (action === "save-connection") {

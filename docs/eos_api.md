@@ -38,6 +38,14 @@ configured fields and keeps unmanaged keys. Other logical device types have no
 verified EOS mapping and show an unsupported-sync status instead of guessing
 an EOS schema.
 
+An Energy Manager resource ID must match the `resource_id` in EOS plans;
+otherwise plan instructions cannot be matched to the local record. The
+settings UI offers IDs observed in the latest validated plan. It can generate
+an ID from the name for new batteries and vehicles because their keyed EOS
+configuration entries are created through the verified config API. Wallbox
+configuration is not created by HAEM, so its ID must already exist in EOS and
+be selected from a plan or entered explicitly.
+
 Vehicle goals map as follows (path `devices/electric_vehicles/<vehicle ID>`):
 
 | Home Assistant setting | EOS key |

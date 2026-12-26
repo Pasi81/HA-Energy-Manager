@@ -59,11 +59,21 @@ Vehicles have their own SoC sensor, charge target, optional departure and
 optional wallbox assignment; see [EOS API notes](eos_api.md) for verified EOS
 fields.
 
-The settings panel has a dedicated **Add wallbox** action. Its editor starts
-with DLM current control selected and execution disabled. It exposes the DLM
-request entity, health, granted-current and measured-power feedback, EOS mode
-mapping, and request range. Fields are shown according to device type and
-control mode; DLM remains responsible for safety limits and physical control.
+The settings panel has a single **Add device** form; battery controls include
+the Fronius connector, while wallbox controls are restricted to DLM requests.
+New wallboxes start with DLM current control selected and execution disabled.
+The form exposes the DLM request entity, health, granted-current and measured
+power feedback, EOS mode mapping and request range. Entity inputs use Home
+Assistant entity choices, and mode mappings use EOS modes observed in the
+latest plan plus a manual option. No JSON editor is required. DLM remains
+responsible for safety limits and physical control.
+
+The EOS resource ID must match the `resource_id` used by EOS plans.
+Wallbox IDs are selected from the latest plan because HAEM does not create
+wallbox configuration in EOS. New battery and vehicle IDs can be generated
+from their names: those resource keys are created through the verified EOS
+configuration API. Generated IDs are stable after creation and do not change
+when the display name changes.
 
 ## Preconditions for implementation
 

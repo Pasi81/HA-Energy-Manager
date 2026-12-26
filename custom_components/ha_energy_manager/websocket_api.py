@@ -279,8 +279,28 @@ def ws_get_config(
             "devices": [item for item in options.get(CONF_DEVICES, [])],
             "vehicles": [item for item in options.get(CONF_VEHICLES, [])],
             "eos_sync_status": options.get(CONF_EOS_SYNC_STATUS, {}),
+            "eos_resources": _eos_resource_options(entry),
         },
     )
+
+
+def _eos_resource_options(entry: ConfigEntry) -> list[dict[str, Any]]:
+    """Expose resource IDs and modes observed in the latest validated EOS plan."""
+    plan = getattr(getattr(entry, "runtime_data", None), "data", None)
+    instructions = getattr(plan, "instructions", ())
+    resources: dict[str, set[str]] = {}
+    for instruction in instructions:
+        resource_id = getattr(instruction, "resource_id", None)
+        if not isinstance(resource_id, str) or not resource_id:
+            continue
+        modes = resources.setdefault(resource_id, set())
+        mode_id = getattr(instruction, "operation_mode_id", None)
+        if isinstance(mode_id, str) and mode_id:
+            modes.add(mode_id)
+    return [
+        {"resource_id": resource_id, "operation_mode_ids": sorted(mode_ids)}
+        for resource_id, mode_ids in sorted(resources.items())
+    ]
 
 
 @websocket_api.websocket_command(
