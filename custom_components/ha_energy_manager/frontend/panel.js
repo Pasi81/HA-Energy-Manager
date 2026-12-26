@@ -48,6 +48,7 @@ const TEXT = {
     settings: "Einstellungen",
     noEntry: "Keine Energy-Manager-Integration geladen.",
     active: "aktiv",
+    openSettings: "Geräte und Dienste öffnen",
   },
   en: {
     title: "Energy Manager",
@@ -96,6 +97,7 @@ const TEXT = {
     settings: "Settings",
     noEntry: "No Energy Manager entry is loaded.",
     active: "active",
+    openSettings: "Open devices & services",
   },
 };
 
@@ -162,6 +164,11 @@ class HaEnergyManagerPanel extends HTMLElement {
   async _onClick(event) {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
+    if (button.dataset.action === "open-settings") {
+      history.pushState(null, "", "/config/integrations/integration/ha_energy_manager");
+      window.dispatchEvent(new CustomEvent("location-changed"));
+      return;
+    }
     const scope = button.closest("[data-entry]");
     const entryId = scope.dataset.entry;
     const read = (name) => scope.querySelector(`[name="${name}"]`);
@@ -331,6 +338,9 @@ class HaEnergyManagerPanel extends HTMLElement {
       header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
       header h1 { margin: 0; font-size: 20px; font-weight: 400; }
       header ha-menu-button { flex: none; }
+      header h1 { flex: 1; }
+      button.icon { padding: 8px; border-radius: 50%; background: transparent; color: inherit; line-height: 0; display: inline-flex; }
+      button.icon:hover { background: rgba(255,255,255,.15); }
       main { padding: 16px; max-width: 1400px; margin: 0 auto; }
       h2 { margin: 24px 0 8px; font-size: 18px; font-weight: 500; }
       h3 { margin: 0 0 8px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -355,7 +365,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       .banner.error { background: var(--error-color, #db4437); color: #fff; }
       .banner.info { background: var(--success-color, #43a047); color: #fff; }
     </style>
-    <header><ha-menu-button></ha-menu-button><h1>${t.title}</h1></header>
+    <header><ha-menu-button></ha-menu-button><h1>${t.title}</h1><button class="icon" data-action="open-settings" title="${t.openSettings}" aria-label="${t.openSettings}"><ha-icon icon="mdi:cog"></ha-icon></button></header>
     <main>
       ${this._error ? `<div class="banner error">${esc(this._error)}</div>` : ""}
       ${this._message ? `<div class="banner info">${esc(this._message)}</div>` : ""}

@@ -105,7 +105,9 @@ vehicle (state of charge, target, departure and plan), the home battery with its
 plan, and PV power/forecast from optional sensors. Administrators can edit a
 vehicle's target SoC, maximum SoC and departure (verified in EOS before saving),
 switch execution and dry-run, and choose the PV sensors. Saving reloads the
-integration.
+integration. The gear icon next to the heading opens the integration's page
+under Devices & services, where the full configuration (EOS connection, devices,
+vehicles) is available.
 
 ## Architecture and verified interfaces
 
