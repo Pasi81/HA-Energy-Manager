@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- Corrected HAEM wallbox/DLM integration setup and Config-Entry versioning.
+- Removed EVCC-specific dependency references and added direct DLM wallbox mappings.
+- Preserved EOS runtime vehicle SoC and plug-in/availability overrides over `/v1/energy-management/run`.
+
 ## 0.3.1
 
 - Added direct vehicle SoC and plug-in/availability runtime overrides to EOS `/v1/energy-management/run`.
