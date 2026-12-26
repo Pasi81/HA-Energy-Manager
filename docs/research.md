@@ -73,13 +73,11 @@ Evidence: [Callifo battery control documentation](https://github.com/callifo/fro
 [Callifo entity documentation](https://github.com/callifo/fronius_modbus/wiki/Entities#which-entities-your-inverter-gets),
 [fork description](https://github.com/smartenergycontrol-be/fronius_modbus_callifo/blob/main/README.md).
 
-## EVCC
+## External charger systems
 
-EVCC was used only as a functional reference. Its planning code models charging
-goals as energy or SoC and checks active charging slots. No EVCC interface or
-code is used by this integration.
-
-Evidence: [EVCC loadpoint planning](https://github.com/evcc-io/evcc/blob/768e946d536ea74608e4a90a45f6e12984cc971b/core/loadpoint_plan.go).
+This integration has no runtime dependency on external charger-controller
+software. Charger state and control are handled exclusively through explicitly
+configured Home Assistant entities and the Dynamic Load Management boundary.
 
 ## Home Assistant
 

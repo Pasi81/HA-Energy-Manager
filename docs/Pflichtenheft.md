@@ -32,7 +32,7 @@ Folgende Repositories und Dokumentationen **müssen bei der Implementierung ber�
 | Q4 | [HA Dynamic Load Management](https://github.com/Pasi81/HA-Dynamic-Load-Management) | Bestehende phasengenaue und kaskadierbare Wallbox-Leistungsbegrenzung; Schnittstelle vor Umsetzung im Quellcode prüfen |
 | Q5 | [callifo/fronius_modbus](https://github.com/callifo/fronius_modbus) | Vom Betreiber genannte HA-Anbindung für Fronius GEN24 und BYD; exakte Repository-Verfügbarkeit, Branch und Entitäten prüfen |
 | Q6 | [fronius_modbus_callifo, weiterentwickelter Fork](https://github.com/smartenergycontrol-be/fronius_modbus_callifo) | Ergänzende Referenz zu Modbus- und authentifizierten Web-API-Funktionen; **nicht automatisch identisch mit Q5** |
-| Q7 | [evcc](https://github.com/evcc-io/evcc) | Funktionale Referenz für Fahrzeug-/Ladepunktzuordnung, Lademodi und Bedienkonzept, keine zwingende Codeabhängigkeit |
+| Q7 | Home Assistant Entity/Action-Verträge | Herstellerneutrale Fahrzeug-/Ladepunktzuordnung und steuerbare DLM-Anforderungen, keine Abhängigkeit von externer Charger-Controller-Software |
 | Q8 | [Home Assistant Developer Documentation](https://developers.home-assistant.io/) | Config Flow, Entity- und Device-Registry, Services/Actions, Diagnostics, Repairs, Tests |
 
 **Quellenstatus:** Q1, Q4 und Q7 wurden anhand ihrer GitHub-Projektseiten geprüft. Q5 und Q6 sind getrennte Referenzen. Der Fronius-Connector setzt weder eine bestimmte Variante noch konkrete Entitätsnamen voraus.

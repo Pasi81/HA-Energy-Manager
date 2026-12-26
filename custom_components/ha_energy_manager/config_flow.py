@@ -93,7 +93,7 @@ async def _validate_connection(
 class HAEnergyManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure the EOS server connection."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, str] | None = None

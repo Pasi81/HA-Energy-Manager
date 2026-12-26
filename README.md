@@ -15,6 +15,9 @@ Implemented:
 - Configurable EOS URL, request timeout and polling interval, tested against a
   current valid EOS plan before saving.
 - EOS connection status and diagnostic plan/execution sensors.
+- Runtime vehicle SoC and plug-in/availability data are sent directly to EOS via
+  `POST /v1/energy-management/run`, so EOS no longer depends on its MQTT or
+  Home Assistant adapter for these vehicle values.
 - Validation of plan timestamps, validity windows and known instruction types.
 - Optional manual EOS run button, disabled by default, calling
   `POST /v1/energy-management/run` with optional vehicle inputs.
