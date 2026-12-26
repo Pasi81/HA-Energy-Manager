@@ -32,6 +32,7 @@ from .devices.models import (
     DeviceType,
 )
 from .eos.client import EOSClient
+from .panel import async_register_panel
 from .planning.executor import PlanExecutor
 from .vehicles.models import VehicleConfig
 
@@ -128,6 +129,7 @@ async def async_setup_entry(
     )
     coordinator.executor = executor
     executor.async_start()
+    await async_register_panel(hass)
     return True
 
 
