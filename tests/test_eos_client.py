@@ -7,8 +7,13 @@ import aiohttp
 import pytest
 
 from custom_components.ha_energy_manager.eos.client import (
+    EOSAPIError,
+    EOSAuthenticationError,
     EOSClient,
     EOSConfigConflict,
+    EOSConnectionError,
+    EOSTimeoutError,
+    EOSValidationError,
 )
 
 
@@ -82,3 +87,48 @@ def test_config_etag_conflict_is_reported_without_retry():
             )
         )
     assert len(session.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, EOSAuthenticationError),
+        (403, EOSAuthenticationError),
+        (422, EOSValidationError),
+        (404, EOSAPIError),
+    ],
+)
+def test_config_errors_are_classified(status, error):
+    session = _Session(_Response(status, {"detail": "invalid config field"}))
+    client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")
+
+    with pytest.raises(error, match="EOS"):
+        asyncio.run(client.async_get_config_value("devices/batteries"))
+
+
+def test_validation_error_includes_eos_detail():
+    session = _Session(_Response(422, {"detail": "unknown battery field"}))
+    client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")
+
+    with pytest.raises(EOSValidationError, match="unknown battery field"):
+        asyncio.run(client.async_get_config_value("devices/batteries"))
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (TimeoutError("timeout"), EOSTimeoutError),
+        (aiohttp.ClientConnectionError("offline"), EOSConnectionError),
+    ],
+)
+def test_network_and_timeout_errors_are_distinct(failure, error):
+    class _FailedSession:
+        def request(self, method, url, **kwargs):
+            raise failure
+
+    client = EOSClient(
+        cast(aiohttp.ClientSession, _FailedSession()), "http://eos.local"
+    )
+
+    with pytest.raises(error):
+        asyncio.run(client.async_get_plan())

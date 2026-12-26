@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from typing import Any
 
-from ..devices.models import ConfigurationError
+from ..devices.models import ConfigurationError, parse_json_object
 
 _VEHICLE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -18,6 +19,7 @@ _VEHICLE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 class VehicleConfig:
     """A vehicle identity, targets and optional availability/departure signals."""
 
+    device_id: str
     vehicle_id: str
     name: str
     availability_entity_id: str | None
@@ -29,6 +31,8 @@ class VehicleConfig:
     max_soc_percentage: float | None
     charge_start_datetime: datetime | None
     charge_rates: tuple[float, ...] | None
+    archived: bool
+    eos_settings: dict[str, Any]
 
     @classmethod
     def from_mapping(cls, value: Any) -> VehicleConfig:
@@ -39,7 +43,13 @@ class VehicleConfig:
         vehicle_id = _required_string(value, "vehicle_id")
         if not _VEHICLE_ID_PATTERN.fullmatch(vehicle_id):
             raise ConfigurationError("Vehicle ID contains unsupported characters")
+        device_id = _optional_string(value, "device_id") or (
+            f"vehicle-{uuid.uuid5(uuid.NAMESPACE_URL, vehicle_id).hex}"
+        )
         name = _required_string(value, "name")
+        archived = value.get("archived", False)
+        if not isinstance(archived, bool):
+            raise ConfigurationError("Vehicle archived flag must be boolean")
         availability_entity_id = _optional_string(value, "availability_entity_id")
         if availability_entity_id and not availability_entity_id.startswith(
             "binary_sensor."
@@ -72,7 +82,9 @@ class VehicleConfig:
             raise ConfigurationError("Vehicle target SoC exceeds its maximum SoC")
 
         charge_rates = _optional_charge_rates(value.get("charge_rates"))
+        eos_settings = parse_json_object(value.get("eos_settings", {}), "EOS settings")
         return cls(
+            device_id=device_id,
             vehicle_id=vehicle_id,
             name=name,
             availability_entity_id=availability_entity_id,
@@ -84,6 +96,8 @@ class VehicleConfig:
             max_soc_percentage=max_soc_percentage,
             charge_start_datetime=_optional_datetime(value, "charge_start_datetime"),
             charge_rates=charge_rates,
+            archived=archived,
+            eos_settings=eos_settings,
         )
 
 

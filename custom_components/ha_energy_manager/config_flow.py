@@ -25,6 +25,7 @@ from .const import (
     CONF_DEVICES,
     CONF_DRY_RUN,
     CONF_ENABLE_MANUAL_RUN,
+    CONF_EOS_SYNC_STATUS,
     CONF_EXECUTION_ENABLED,
     CONF_REQUEST_TIMEOUT,
     CONF_SCAN_INTERVAL,
@@ -37,6 +38,7 @@ from .const import (
     MIN_REQUEST_TIMEOUT,
     MIN_SCAN_INTERVAL,
 )
+from .devices.eos_sync import EOSDeviceConflict
 from .devices.fronius import OUTPUTS
 from .devices.models import (
     ConfigurationError,
@@ -93,7 +95,7 @@ async def _validate_connection(
 class HAEnergyManagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure the EOS server connection."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, str] | None = None
@@ -285,6 +287,9 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
             try:
                 raw = dict(user_input)
                 raw["device_id"] = editing.device_id if editing else uuid.uuid4().hex
+                raw["archived"] = editing.archived if editing else False
+                if editing:
+                    raw["eos_resource_id"] = editing.eos_resource_id
                 if step == "fronius":
                     raw.update(device_type="battery", control_type="fronius")
                 device = DeviceConfig.from_mapping(raw)
@@ -321,6 +326,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
         elif editing:
             values = asdict_device(editing)
             values["operation_modes"] = json.dumps(values["operation_modes"])
+            values["eos_settings"] = json.dumps(values["eos_settings"])
             values["discharge_mode_ids"] = ", ".join(sorted(editing.discharge_mode_ids))
             schema = self.add_suggested_values_to_schema(
                 schema, {k: v for k, v in values.items() if v is not None}
@@ -334,19 +340,24 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     async def async_step_remove_device(
         self, user_input: dict[str, str] | None = None
     ) -> ConfigFlowResult:
-        """Remove a previously configured device."""
+        """Archive a device without deleting its EOS configuration."""
         devices = [
             DeviceConfig.from_mapping(item)
             for item in self.config_entry.options.get(CONF_DEVICES, [])
         ]
         if user_input is not None:
             options = dict(self.config_entry.options)
-            options[CONF_DEVICES] = [
-                asdict_device(device)
-                for device in devices
-                if device.device_id != user_input["device_id"]
-            ]
             removed_device_id = user_input["device_id"]
+            options[CONF_DEVICES] = [
+                {
+                    **asdict_device(device),
+                    "archived": True,
+                    "enabled": False,
+                }
+                if device.device_id == removed_device_id
+                else asdict_device(device)
+                for device in devices
+            ]
             options[CONF_VEHICLES] = [
                 {
                     **asdict_vehicle(vehicle),
@@ -406,14 +417,28 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
                 vehicle = self._vehicle_from_input(user_input, editing)
                 self._validate_vehicle(vehicle, editing)
                 client = self._eos_client()
-                await async_sync_vehicle_goals(
+                statuses = self.config_entry.options.get(CONF_EOS_SYNC_STATUS, {})
+                previous_sync = (
+                    statuses.get(editing.device_id, {})
+                    if editing is not None and isinstance(statuses, dict)
+                    else {}
+                )
+                sync_owned = await async_sync_vehicle_goals(
                     client,
                     vehicle,
                     editing,
                     dt_util.get_default_time_zone(),
+                    owned=(
+                        previous_sync.get("owned") is True
+                        if isinstance(previous_sync, dict)
+                        else False
+                    ),
+                    adopt_existing=user_input.get("adopt_existing_eos") is True,
                 )
             except EOSConfigConflict:
                 errors["base"] = "config_conflict"
+            except EOSDeviceConflict:
+                errors["base"] = "eos_conflict"
             except EOSConnectionError:
                 errors["base"] = "cannot_connect"
             except InvalidEOSResponse:
@@ -435,6 +460,14 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
                 if editing is None:
                     vehicles.append(asdict_vehicle(vehicle))
                 options[CONF_VEHICLES] = vehicles
+                statuses = dict(options.get(CONF_EOS_SYNC_STATUS, {}))
+                statuses[vehicle.device_id] = {
+                    "state": "synced",
+                    "code": None,
+                    "message": None,
+                    "owned": sync_owned,
+                }
+                options[CONF_EOS_SYNC_STATUS] = statuses
                 self._editing_vehicle = None
                 return self.async_create_entry(title="", data=options)
 
@@ -483,6 +516,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
             )
 
         values: dict[str, object | None] = {
+            "device_id": vehicle.device_id,
             "name": vehicle.name,
             "availability_entity_id": vehicle.availability_entity_id,
             "soc_entity_id": vehicle.soc_entity_id,
@@ -496,20 +530,28 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
                 if vehicle.charge_rates is not None
                 else None
             ),
+            "eos_settings": json.dumps(vehicle.eos_settings),
         }
         return {key: item for key, item in values.items() if item is not None}
 
     async def async_step_remove_vehicle(
         self, user_input: dict[str, str] | None = None
     ) -> ConfigFlowResult:
-        """Remove a previously configured vehicle."""
+        """Archive a vehicle without deleting its EOS configuration."""
         vehicles = self._configured_vehicles()
         if user_input is not None:
             options = dict(self.config_entry.options)
             options[CONF_VEHICLES] = [
-                asdict_vehicle(vehicle)
+                {
+                    **asdict_vehicle(vehicle),
+                    "archived": True,
+                    "charger_device_id": (
+                        None
+                        if vehicle.vehicle_id == user_input["vehicle_id"]
+                        else vehicle.charger_device_id
+                    ),
+                }
                 for vehicle in vehicles
-                if vehicle.vehicle_id != user_input["vehicle_id"]
             ]
             return self.async_create_entry(title="", data=options)
         return self.async_show_form(
@@ -625,9 +667,11 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     ) -> VehicleConfig:
         return VehicleConfig.from_mapping(
             {
+                "device_id": (editing.device_id if editing else None),
                 "vehicle_id": (
                     editing.vehicle_id if editing else user_input["vehicle_id"]
                 ),
+                "archived": editing.archived if editing else False,
                 "name": user_input["name"],
                 "availability_entity_id": user_input.get("availability_entity_id"),
                 "departure_datetime": self._local_datetime(
@@ -642,6 +686,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
                 "target_soc_percentage": user_input.get("target_soc_percentage"),
                 "max_soc_percentage": user_input.get("max_soc_percentage"),
                 "charge_rates": user_input.get("charge_rates"),
+                "eos_settings": user_input.get("eos_settings", "{}"),
             }
         )
 
@@ -851,6 +896,9 @@ def _fronius_schema() -> probatio.Schema:
             probatio.Optional("manual_override_entity_id"): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=["switch", "input_boolean"])
             ),
+            probatio.Optional("eos_settings", default="{}"): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
             probatio.Required(
                 "minimum_reserve_soc", default=10
             ): selector.NumberSelector(
@@ -899,6 +947,9 @@ def _device_schema() -> probatio.Schema:
             probatio.Required("name"): selector.TextSelector(),
             probatio.Required("device_type"): type_selector,
             probatio.Required("eos_resource_id"): selector.TextSelector(),
+            probatio.Optional("eos_settings", default="{}"): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
             probatio.Optional("control_type", default="monitor_only"): mode_selector,
             probatio.Optional("control_entity_id"): entity_selector,
             probatio.Optional("dlm_health_entity_id"): selector.EntitySelector(
@@ -991,6 +1042,10 @@ def _vehicle_schema(editing: bool = False) -> probatio.Schema:
             probatio.Optional("charge_rates"): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),
+            probatio.Optional("eos_settings", default="{}"): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
+            probatio.Optional("adopt_existing_eos", default=False): bool,
         }
     )
     return probatio.Schema(fields)
@@ -1022,13 +1077,17 @@ def asdict_device(device: DeviceConfig) -> dict[str, object]:
         "minimum_on_seconds": device.minimum_on_seconds,
         "minimum_off_seconds": device.minimum_off_seconds,
         "enabled": device.enabled,
+        "archived": device.archived,
+        "eos_settings": device.eos_settings,
     }
 
 
 def asdict_vehicle(vehicle: VehicleConfig) -> dict[str, object]:
     """Convert vehicle configuration to JSON-safe option data."""
     return {
+        "device_id": vehicle.device_id,
         "vehicle_id": vehicle.vehicle_id,
+        "archived": vehicle.archived,
         "name": vehicle.name,
         "availability_entity_id": vehicle.availability_entity_id,
         "departure_datetime": (
@@ -1049,6 +1108,7 @@ def asdict_vehicle(vehicle: VehicleConfig) -> dict[str, object]:
         "charge_rates": (
             list(vehicle.charge_rates) if vehicle.charge_rates is not None else None
         ),
+        "eos_settings": vehicle.eos_settings,
     }
 
 

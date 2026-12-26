@@ -49,6 +49,15 @@ const TEXT = {
     noEntry: "Keine Energy-Manager-Integration geladen.",
     active: "aktiv",
     openSettings: "Geräte und Dienste öffnen",
+    syncPending: "EOS-Sync ausstehend",
+    syncSynced: "Mit EOS synchronisiert",
+    syncError: "EOS-Sync fehlgeschlagen",
+    archive: "Archivieren",
+    restore: "Wiederherstellen",
+    sync: "EOS erneut synchronisieren",
+    localSaved: "Lokal gespeichert; EOS-Sync prüfen",
+    confirmArchive: "Eintrag archivieren? Die EOS-Konfiguration bleibt erhalten; Wallbox-Zuordnungen werden aufgehoben.",
+    confirmAdopt: "EOS hat bereits einen Eintrag mit dieser ID. Nur die verwalteten Felder werden übernommen. Fortfahren?",
   },
   en: {
     title: "Energy Manager",
@@ -98,6 +107,15 @@ const TEXT = {
     noEntry: "No Energy Manager entry is loaded.",
     active: "active",
     openSettings: "Open devices & services",
+    syncPending: "EOS sync pending",
+    syncSynced: "Synchronized with EOS",
+    syncError: "EOS sync failed",
+    archive: "Archive",
+    restore: "Restore",
+    sync: "Retry EOS sync",
+    localSaved: "Saved locally; check EOS sync",
+    confirmArchive: "Archive this record? EOS configuration remains; wallbox assignments are cleared.",
+    confirmAdopt: "EOS already has an entry with this ID. Only managed fields will be merged. Continue?",
   },
 };
 
@@ -141,6 +159,15 @@ class HaEnergyManagerPanel extends HTMLElement {
       if (event.target.matches("[data-entry-picker]")) {
         this._entryId = event.target.value;
         this._loadConfig();
+      } else if (
+        event.target.matches('[data-dialog] select[name="device_type"]')
+      ) {
+        const form = this.shadowRoot.querySelector("[data-dialog]");
+        this._dialog.values = {
+          ...this._dialog.values,
+          ...this._collect(DEVICE_FIELDS, form),
+        };
+        this._render();
       }
     });
   }
@@ -155,8 +182,12 @@ class HaEnergyManagerPanel extends HTMLElement {
   }
 
   async _refresh() {
-    if (!this._hass || this._loading || this._view === "settings") return;
+    if (!this._hass || this._loading) return;
     if (this.shadowRoot.activeElement?.matches?.("input, select")) return;
+    if (this._view === "settings") {
+      if (!this._dialog) await this._loadConfig();
+      return;
+    }
     this._loading = true;
     try {
       const result = await this._hass.callWS({ type: "ha_energy_manager/status" });
@@ -186,7 +217,7 @@ class HaEnergyManagerPanel extends HTMLElement {
         const field = (name) => card.querySelector(`[name="${name}"]`).value;
         const number = (name) => (field(name) === "" ? null : Number(field(name)));
         const departure = field("departure_datetime");
-        await this._hass.callWS({
+        const result = await this._hass.callWS({
           type: "ha_energy_manager/update_vehicle",
           entry_id: entryId,
           vehicle_id: card.dataset.vehicle,
@@ -198,6 +229,14 @@ class HaEnergyManagerPanel extends HTMLElement {
               : null,
           },
         });
+        if (result.eos_sync?.state === "error") {
+          this._error = result.eos_sync.message;
+          this._message = null;
+        } else {
+          this._message =
+            result.eos_sync?.state === "synced" ? this._t.syncSynced : this._t.saved;
+          this._error = null;
+        }
       } else if (button.dataset.action === "settings") {
         await this._hass.callWS({
           type: "ha_energy_manager/update_settings",
@@ -210,8 +249,10 @@ class HaEnergyManagerPanel extends HTMLElement {
           },
         });
       }
-      this._message = this._t.saved;
-      this._error = null;
+      if (button.dataset.action !== "vehicle") {
+        this._message = this._t.saved;
+        this._error = null;
+      }
     } catch (err) {
       this._error = err.message || String(err);
       this._message = null;
@@ -408,14 +449,23 @@ const L = {
   execution_enabled: ["Ausführung aktiv", "Execution enabled"],
   dry_run: ["Testlauf (keine Schaltbefehle)", "Dry run (no switching)"],
   enable_manual_run: ["Manuellen EOS-Lauf erlauben", "Allow manual EOS run"],
-  devices: ["Geräte", "Devices"],
+  devices: ["Gerätemanager", "Device manager"],
   vehicles: ["Fahrzeuge", "Vehicles"],
   addDevice: ["Gerät hinzufügen", "Add device"],
   addFronius: ["Fronius GEN24 / BYD hinzufügen", "Add Fronius GEN24 / BYD"],
   addVehicle: ["Fahrzeug hinzufügen", "Add vehicle"],
   edit: ["Bearbeiten", "Edit"],
   remove: ["Entfernen", "Remove"],
-  confirmRemove: ["Wirklich entfernen?", "Really remove?"],
+  confirmArchive: ["Eintrag archivieren? EOS-Konfiguration bleibt erhalten; Wallbox-Zuordnungen werden aufgehoben.", "Archive this record? EOS configuration remains; wallbox assignments are cleared."],
+  confirmAdopt: ["EOS enthält bereits diese ID. Nur verwaltete Felder werden geändert. Fortfahren?", "EOS already has this ID. Only managed fields will be changed. Continue?"],
+  archive: ["Archivieren", "Archive"],
+  restore: ["Wiederherstellen", "Restore"],
+  archived: ["Archiviert", "Archived"],
+  eosSettingsHint: [
+    "EOS v0.4.2 prüft diese JSON-Felder. Falls das gewählte Profil keine Kapazität vorgibt, kann profile_adjustment.nominal_capacity_wh gesetzt werden; beim Fahrzeug alternativ die Kapazität oben in kWh.",
+    "EOS v0.4.2 validates these JSON fields. If the selected profile does not provide capacity, set profile_adjustment.nominal_capacity_wh; vehicle capacity can also be entered above in kWh.",
+  ],
+  sync: ["EOS-Sync", "EOS sync"],
   save: ["Speichern", "Save"],
   cancel: ["Abbrechen", "Cancel"],
   none: ["Keine", "None"],
@@ -423,6 +473,8 @@ const L = {
   name: ["Name", "Name"],
   device_type: ["Gerätetyp", "Device type"],
   eos_resource_id: ["EOS-Ressourcen-ID", "EOS resource ID"],
+  eos_settings: ["EOS-Geräteeinstellungen (JSON)", "EOS device settings (JSON)"],
+  adopt_existing_eos: ["Vorhandenen EOS-Eintrag ausdrücklich übernehmen", "Explicitly adopt existing EOS entry"],
   control_type: ["Steuerung", "Control type"],
   control_entity_id: ["Steuer-Entität", "Control entity"],
   dlm_health_entity_id: ["DLM-Status (binary_sensor)", "DLM health (binary_sensor)"],
@@ -458,6 +510,7 @@ const L = {
   battery_capacity_kwh: ["Batteriekapazität (kWh)", "Battery capacity (kWh)"],
   charge_rates: ["Ladefaktoren (JSON-Liste)", "Charge rates (JSON list)"],
   noItems: ["Keine Einträge.", "No entries."],
+  select: ["Auswählen…", "Select…"],
 };
 
 const DEVICE_TYPES = ["battery", "vehicle", "wallbox", "heat_pump", "water_heater", "heating_element", "generic_load"];
@@ -467,7 +520,9 @@ const OVERRIDE = ["switch", "input_boolean"];
 const DEVICE_FIELDS = [
   { key: "name", required: true },
   { key: "device_type", type: "select", options: DEVICE_TYPES, required: true },
-  { key: "eos_resource_id", required: true },
+  { key: "eos_resource_id", onlyNew: true, required: true },
+  { key: "eos_settings", type: "json" },
+  { key: "adopt_existing_eos", type: "checkbox" },
   { key: "control_type", type: "select", options: CONTROL_TYPES },
   { key: "control_entity_id", type: "entity" },
   { key: "dlm_health_entity_id", type: "entity", domains: ["binary_sensor"] },
@@ -490,7 +545,9 @@ const DEVICE_FIELDS = [
 
 const FRONIUS_FIELDS = [
   { key: "name", required: true },
-  { key: "eos_resource_id", required: true },
+  { key: "eos_resource_id", onlyNew: true, required: true },
+  { key: "eos_settings", type: "json" },
+  { key: "adopt_existing_eos", type: "checkbox" },
   { key: "soc_entity_id", type: "entity", domains: ["sensor"] },
   { key: "power_entity_id", type: "entity", domains: ["sensor"] },
   { key: "availability_entity_id", type: "entity", domains: ["binary_sensor"] },
@@ -518,6 +575,8 @@ const VEHICLE_FIELDS = [
   { key: "charge_start_datetime", type: "datetime" },
   { key: "battery_capacity_kwh", type: "number" },
   { key: "charge_rates", type: "json" },
+  { key: "eos_settings", type: "json" },
+  { key: "adopt_existing_eos", type: "checkbox" },
 ];
 
 const EDITOR = {
@@ -579,7 +638,7 @@ const EDITOR = {
     }
     let control;
     if (field.type === "select") {
-      control = `<select ${name}${req}>${field.options
+      control = `<select ${name}${req}><option value="" ${value ? "" : "selected"} disabled>${this._l("select")}</option>${field.options
         .map((o) => `<option value="${o}" ${o === value ? "selected" : ""}>${o}</option>`)
         .join("")}</select>`;
     } else if (field.type === "wallbox") {
@@ -606,16 +665,16 @@ const EDITOR = {
 
   _editorValues(kind, item) {
     if (!item) {
-      if (kind === "vehicle") return {};
+      if (kind === "vehicle") return { eos_settings: "{}" };
       return kind === "fronius"
-        ? { minimum_reserve_soc: 10, operation_modes: "{}", enabled: false }
-        : { control_type: "monitor_only", device_type: "generic_load", operation_modes: "{}", enabled: false };
+        ? { minimum_reserve_soc: 10, operation_modes: "{}", enabled: false, eos_settings: "{}" }
+        : { control_type: "monitor_only", device_type: "generic_load", operation_modes: "{}", enabled: false, eos_settings: "{}" };
     }
     const values = { ...item };
     for (const key of ["state_entity_ids", "discharge_mode_ids"]) {
       if (Array.isArray(values[key])) values[key] = values[key].join(", ");
     }
-    for (const key of ["operation_modes", "charge_rates"]) {
+    for (const key of ["operation_modes", "charge_rates", "eos_settings"]) {
       if (values[key] && typeof values[key] === "object") values[key] = JSON.stringify(values[key]);
     }
     return values;
@@ -625,8 +684,11 @@ const EDITOR = {
     const dialog = this._dialog;
     if (!dialog) return "";
     const fields = { device: DEVICE_FIELDS, fronius: FRONIUS_FIELDS, vehicle: VEHICLE_FIELDS }[dialog.kind];
+    const managedType = dialog.kind === "vehicle" ? "vehicle" : dialog.kind === "fronius" ? "battery" : dialog.values.device_type;
     const body = fields
       .filter((field) => !field.onlyNew || !dialog.id)
+      .filter((field) => field.key !== "eos_settings" || ["battery", "vehicle"].includes(managedType))
+      .filter((field) => field.key !== "adopt_existing_eos" || ["battery", "vehicle"].includes(managedType))
       .map((field) => this._fieldHtml(field, dialog.values[field.key]))
       .join("");
     const title = {
@@ -637,6 +699,7 @@ const EDITOR = {
     return `<div class="overlay"><form class="dialog" data-dialog>
       <h2>${dialog.id ? this._l("edit") : title}</h2>
       ${dialog.error ? `<div class="banner error">${esc(dialog.error)}</div>` : ""}
+      ${["battery", "vehicle"].includes(managedType) ? `<p class="muted">${this._l("eosSettingsHint")}</p>` : ""}
       <div class="form">${body}</div>
       <div class="actions">
         <button type="button" class="secondary" data-action="cancel-dialog">${this._l("cancel")}</button>
@@ -649,20 +712,52 @@ const EDITOR = {
     if (!cfg) return `<p class="muted">…</p>`;
     const conn = cfg.connection;
     const auto = cfg.automation;
-    const row = (title, sub, kind, id) =>
-      `<div class="item" data-kind="${kind}" data-id="${esc(id)}"><div><b>${esc(title)}</b><div class="muted">${esc(sub)}</div></div>
-        <div class="row-actions"><button class="secondary" data-action="edit-${kind}">${this._l("edit")}</button>
-        <button class="danger" data-action="delete-${kind}">${this._l("remove")}</button></div></div>`;
+    const row = (title, sub, kind, id, syncId, archived) => {
+      const status = cfg.eos_sync_status?.[syncId] || { state: "pending" };
+      const syncLabel =
+        archived
+          ? this._l("archived")
+          : status.state === "synced"
+          ? this._t.syncSynced
+          : status.state === "error"
+            ? this._t.syncError
+            : this._t.syncPending;
+      const statusText = status.message
+        ? `${syncLabel}: ${status.message}`
+        : syncLabel;
+      return `<div class="item" data-kind="${kind}" data-id="${esc(id)}" data-sync-id="${esc(syncId)}">
+        <div><b>${esc(title)}</b><div class="muted">${esc(sub)}</div>
+        <div class="muted">${esc(archived ? syncLabel : statusText)}</div></div>
+        <div class="row-actions"><button class="secondary" data-action="edit-${kind}" ${archived ? "disabled" : ""}>${this._l("edit")}</button>
+        <button class="secondary" data-action="sync-device" ${archived ? "disabled" : ""}>${this._l("sync")}</button>
+        <button class="secondary" data-action="${archived ? "restore" : "archive"}-${kind}">${archived ? this._l("restore") : this._l("archive")}</button></div></div>`;
+    };
     const devices = cfg.devices.length
       ? cfg.devices
-          .map((d) => row(d.name, `${d.device_type} · ${d.control_type}${d.enabled ? "" : " · off"}`, "device", d.device_id))
+          .map((d) =>
+            row(
+              d.name,
+              `${d.device_type} · ${d.control_type}${d.enabled ? "" : " · off"}`,
+              "device",
+              d.device_id,
+              d.device_id,
+              d.archived,
+            ),
+          )
           .join("")
       : `<p class="muted">${this._l("noItems")}</p>`;
     const vehicles = cfg.vehicles.length
       ? cfg.vehicles
           .map((v) => {
             const box = cfg.devices.find((d) => d.device_id === v.charger_device_id);
-            return row(v.name, `${v.vehicle_id} · ${box ? box.name : this._l("notAssigned")}`, "vehicle", v.vehicle_id);
+            return row(
+              v.name,
+              `${v.vehicle_id} · ${box ? box.name : this._l("notAssigned")}`,
+              "vehicle",
+              v.vehicle_id,
+              v.device_id,
+              v.archived,
+            );
           })
           .join("")
       : `<p class="muted">${this._l("noItems")}</p>`;
@@ -715,14 +810,29 @@ const EDITOR = {
 
   async _call(type, payload, successKey = "saved") {
     try {
-      await this._hass.callWS({ type: `ha_energy_manager/${type}`, entry_id: this._entryId, ...payload });
-      this._message = this._l(successKey === "saved" ? "save" : successKey) + " ✓";
-      this._error = null;
+      const result = await this._hass.callWS({ type: `ha_energy_manager/${type}`, entry_id: this._entryId, ...payload });
+      const sync = result?.eos_sync;
+      this._message =
+        sync?.state === "synced"
+          ? this._t.syncSynced
+          : sync?.state === "error"
+            ? this._t.localSaved
+            : `${this._l(successKey === "saved" ? "save" : successKey)} ✓`;
+      this._error = sync?.state === "error" ? sync.message : null;
       this._dialog = null;
       setTimeout(async () => {
         await this._loadConfig();
-        this._message = null;
+        if (sync?.state === "error") {
+          this._error = sync.message;
+          this._message = this._t.localSaved;
+        } else if (sync?.state === "synced") {
+          this._message = this._t.syncSynced;
+        }
         this._render();
+        setTimeout(() => {
+          this._message = null;
+          this._render();
+        }, 1500);
       }, 1500);
       return true;
     } catch (err) {
@@ -762,10 +872,25 @@ const EDITOR = {
       const vehicle = cfg.vehicles.find((v) => v.vehicle_id === item.dataset.id);
       this._dialog = { kind: "vehicle", id: vehicle.vehicle_id, values: this._editorValues("vehicle", vehicle) };
     } else if (action === "cancel-dialog") this._dialog = null;
-    else if (action === "delete-device" || action === "delete-vehicle") {
-      if (!confirm(this._l("confirmRemove"))) return;
-      const isDevice = action === "delete-device";
-      await this._call(isDevice ? "delete_device" : "delete_vehicle", isDevice ? { device_id: item.dataset.id } : { vehicle_id: item.dataset.id });
+    else if (action === "sync-device") {
+      const syncId = item.dataset.syncId;
+      const status = cfg.eos_sync_status?.[syncId];
+      const adopt = status?.code === "device_conflict";
+      if (adopt && !confirm(this._l("confirmAdopt"))) return;
+      await this._call("sync_device", {
+        device_id: syncId,
+        adopt_existing_eos: adopt,
+      });
+    } else if (action === "archive-device" || action === "restore-device" || action === "archive-vehicle" || action === "restore-vehicle") {
+      const archived = action.startsWith("archive-");
+      if (archived && !confirm(this._l("confirmArchive"))) return;
+      const isVehicle = action.endsWith("-vehicle");
+      await this._call(
+        isVehicle ? "archive_vehicle" : "archive_device",
+        isVehicle
+          ? { vehicle_id: item.dataset.id, archived }
+          : { device_id: item.dataset.id, archived },
+      );
     } else if (action === "save-dialog") {
       const form = this.shadowRoot.querySelector("[data-dialog]");
       const dialog = this._dialog;

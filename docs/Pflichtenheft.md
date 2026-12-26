@@ -216,19 +216,23 @@ HA-Entitäten erhalten stabile `unique_id`-Werte. Namen sind anpassbar; Automati
 ## 10. Entwicklungsphasen und Abnahme
 
 **Aktueller Umsetzungsstand:** Grundintegration, Planabruf/-validierung,
-Konfigurationsoberfläche, Geräteoptionen und ein standardmäßig deaktivierter,
+Konfigurationsoberfläche, integrierter Gerätemanager mit stabilen lokalen IDs
+und ein standardmäßig deaktivierter,
 standardmäßig im Dry-Run laufender Executor sind vorhanden. Der Executor
 unterstützt derzeit nur explizit zugeordnete DDBC-, OMBC- und FRBC-Anweisungen.
 Fahrzeug-IDs, optionale Verfügbarkeitssignale, Abfahrtszeiten, manuelle
 Ladepunktzuordnung und das 24-Stunden-`vehicle_available`-Feld sind teilweise
-umgesetzt. Fahrzeugziele (Ladeziel, eigener Ladestandssensor) und die optionale,
-änderbare und löschbare Abfahrtszeit werden beim Hinzufügen und Bearbeiten über
-die EOS-Konfigurations-API zusammengeführt, zurückgelesen und erst danach in
-Home Assistant gespeichert. Der [Fronius-/BYD-Connector](fronius_battery.md) und deaktivierte
-DLM-Wallboxen können ohne Entitäten angelegt und später bearbeitet werden.
+umgesetzt. Der Gerätemanager synchronisiert verifizierte Batterie- und
+Fahrzeugbereiche über die EOS-v0.4.2-Konfigurations-API, erhält nicht verwaltete
+Konfiguration, protokolliert Sync-Fehler pro Gerät und archiviert statt
+EOS-Einträge zu löschen. Fahrzeugziele (Ladeziel, eigener Ladestandssensor)
+und die optionale, änderbare und löschbare Abfahrtszeit werden über die
+EOS-Konfigurations-API zusammengeführt und zurückgelesen. Der
+[Fronius-/BYD-Connector](fronius_battery.md) und deaktivierte DLM-Wallboxen
+können ohne Entitäten angelegt und später bearbeitet werden.
 Die Abnahme der Phasen 0 bis 5 ist nicht abgeschlossen: Vollständiges
 EOS-Request-Mapping, kontinuierliche DLM-Rückmeldungen/Begrenzungsgründe,
-Reparaturen/Migrationen und Tests an realer
+Reparaturen und Tests an realer
 Hardware fehlen oder sind mangels verifizierter Installation nicht belegbar.
 Die Implementierung darf deshalb nicht als vollständige Umsetzung des
 Pflichtenhefts oder als produktionsfreigegeben gelten.

@@ -32,6 +32,8 @@ def build_vehicle_availability(
 
     schedules: dict[str, list[bool]] = {}
     for vehicle in vehicles:
+        if vehicle.archived:
+            continue
         is_available = False
         if vehicle.availability_entity_id is not None:
             state = hass.states.get(vehicle.availability_entity_id)
@@ -66,6 +68,8 @@ def build_vehicle_soc(
     """Build EOS SoC overrides only from fresh, valid configured sensors."""
     readings: dict[str, float] = {}
     for vehicle in vehicles:
+        if vehicle.archived:
+            continue
         if vehicle.soc_entity_id is None:
             continue
         state = hass.states.get(vehicle.soc_entity_id)

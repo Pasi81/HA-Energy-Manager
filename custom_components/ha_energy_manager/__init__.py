@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -25,6 +26,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import EOSCoordinator
+from .devices.manager import async_sync_pending_devices
 from .devices.models import (
     ConfigurationError,
     ControlType,
@@ -37,6 +39,50 @@ from .planning.executor import PlanExecutor
 from .vehicles.models import VehicleConfig
 
 type HAEnergyManagerConfigEntry = ConfigEntry[EOSCoordinator]
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Add stable manager metadata without discarding existing user settings."""
+    if entry.version > 2:
+        return False
+    if entry.version < 2:
+        options = dict(entry.options)
+        raw_devices = options.get(CONF_DEVICES, [])
+        if isinstance(raw_devices, list):
+            options[CONF_DEVICES] = [
+                {
+                    **item,
+                    "archived": item.get("archived", False),
+                    "eos_settings": item.get("eos_settings", {}),
+                }
+                if isinstance(item, dict)
+                else item
+                for item in raw_devices
+            ]
+        raw_vehicles = options.get(CONF_VEHICLES, [])
+        if isinstance(raw_vehicles, list):
+            migrated_vehicles = []
+            for item in raw_vehicles:
+                if not isinstance(item, dict):
+                    migrated_vehicles.append(item)
+                    continue
+                vehicle_id = item.get("vehicle_id")
+                device_id = item.get("device_id")
+                if not device_id and isinstance(vehicle_id, str) and vehicle_id:
+                    device_id = (
+                        f"vehicle-{uuid.uuid5(uuid.NAMESPACE_URL, vehicle_id).hex}"
+                    )
+                migrated_vehicles.append(
+                    {
+                        **item,
+                        **({"device_id": device_id} if device_id else {}),
+                        "archived": item.get("archived", False),
+                        "eos_settings": item.get("eos_settings", {}),
+                    }
+                )
+            options[CONF_VEHICLES] = migrated_vehicles
+        hass.config_entries.async_update_entry(entry, options=options, version=2)
+    return True
 
 
 async def async_setup_entry(
@@ -130,6 +176,10 @@ async def async_setup_entry(
     coordinator.executor = executor
     executor.async_start()
     await async_register_panel(hass)
+    hass.async_create_task(
+        async_sync_pending_devices(hass, entry),
+        name=f"{entry.title} device EOS sync",
+    )
     return True
 
 

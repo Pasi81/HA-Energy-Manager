@@ -28,6 +28,20 @@ The API source snapshot lists instruction discriminators:
 `OMBCInstruction`, `FRBCInstruction` and `DDBCInstruction`. A future unknown
 type is rejected until it is reviewed and explicitly supported.
 
+The `v0.4.2` release also supports configuration reads and conditional writes:
+`GET /v1/config/{path}` returns an ETag, and `PUT /v1/config/{path}` accepts the
+raw JSON value with `If-Match`. `PUT /v1/config/file` persists the current EOS
+configuration without a replacement body. The manager merges only its keyed
+battery or vehicle entry, retries ETag conflicts, reads back managed values,
+and does not delete EOS records when a local record is archived. This API has
+not been verified for other EOS resource types.
+
+The read-only `ha_energy_manager/list_devices` WebSocket command returns
+`api_version: 1` and normalized device records for future consumers. Common
+identity/entity data is separate from `energy_manager`, `eos` and `dlm`
+settings. Consumers should use this versioned contract rather than importing
+private integration classes.
+
 ## DLM
 
 Verified charger request interface:

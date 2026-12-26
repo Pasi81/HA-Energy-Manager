@@ -38,10 +38,16 @@ def build_status(
     wallboxes = []
     assigned: set[str] = set()
     for device in devices:
+        if device.archived:
+            continue
         if device.device_type is not DeviceType.WALLBOX:
             continue
         vehicle = next(
-            (item for item in vehicles if item.charger_device_id == device.device_id),
+            (
+                item
+                for item in vehicles
+                if not item.archived and item.charger_device_id == device.device_id
+            ),
             None,
         )
         if vehicle is not None:
@@ -77,7 +83,7 @@ def build_status(
             "plan": _plan_rows(instructions, device.eos_resource_id, now),
         }
         for device in devices
-        if device.device_type is DeviceType.BATTERY
+        if not device.archived and device.device_type is DeviceType.BATTERY
     ]
 
     pv_power = entry.options.get(CONF_PV_POWER_ENTITY)
@@ -105,7 +111,7 @@ def build_status(
         "unassigned_vehicles": [
             _vehicle(hass, item, instructions, now)
             for item in vehicles
-            if item.vehicle_id not in assigned
+            if not item.archived and item.vehicle_id not in assigned
         ],
         "batteries": batteries,
         "pv": {

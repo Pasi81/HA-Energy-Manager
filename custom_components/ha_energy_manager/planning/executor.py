@@ -74,9 +74,11 @@ class PlanExecutor:
     ) -> None:
         self.hass = hass
         self.coordinator = coordinator
-        self.devices = {device.eos_resource_id: device for device in devices}
-        self.devices_by_id = {device.device_id: device for device in devices}
-        self.vehicles = {vehicle.vehicle_id: vehicle for vehicle in vehicles}
+        active_devices = tuple(device for device in devices if not device.archived)
+        active_vehicles = tuple(vehicle for vehicle in vehicles if not vehicle.archived)
+        self.devices = {device.eos_resource_id: device for device in active_devices}
+        self.devices_by_id = {device.device_id: device for device in active_devices}
+        self.vehicles = {vehicle.vehicle_id: vehicle for vehicle in active_vehicles}
         self.execution_enabled = options.get(CONF_EXECUTION_ENABLED) is True
         self.dry_run = options.get(CONF_DRY_RUN) is not False
         self.started_at = dt_util.utcnow()

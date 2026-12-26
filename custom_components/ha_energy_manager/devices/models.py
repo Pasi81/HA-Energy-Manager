@@ -62,6 +62,8 @@ class DeviceConfig:
     minimum_on_seconds: int
     minimum_off_seconds: int
     enabled: bool
+    archived: bool
+    eos_settings: dict[str, Any]
 
     @property
     def control_entity_ids(self) -> tuple[str, ...]:
@@ -88,6 +90,10 @@ class DeviceConfig:
         enabled = value.get("enabled", False)
         if not isinstance(enabled, bool):
             raise ConfigurationError("Device enabled flag must be boolean")
+        archived = value.get("archived", False)
+        if not isinstance(archived, bool):
+            raise ConfigurationError("Device archived flag must be boolean")
+        eos_settings = parse_json_object(value.get("eos_settings", {}), "EOS settings")
         if (
             control_type is ControlType.FRONIUS
             and device_type is not DeviceType.BATTERY
@@ -276,6 +282,8 @@ class DeviceConfig:
             minimum_on_seconds=minimum_on,
             minimum_off_seconds=minimum_off,
             enabled=enabled,
+            archived=archived,
+            eos_settings=eos_settings,
         )
 
 
@@ -303,6 +311,41 @@ def _required_string(value: dict[str, Any], key: str) -> str:
     if not isinstance(result, str) or not result.strip():
         raise ConfigurationError(f"{key} must be a non-empty string")
     return result.strip()
+
+
+def parse_json_object(value: Any, field: str) -> dict[str, Any]:
+    """Parse a JSON object and reject values that cannot be sent to EOS."""
+    if value in (None, ""):
+        return {}
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as err:
+            raise ConfigurationError(f"{field} must be a JSON object") from err
+    if not isinstance(value, dict):
+        raise ConfigurationError(f"{field} must be a JSON object")
+
+    def validate(item: Any) -> None:
+        if item is None or isinstance(item, (str, bool, int)):
+            return
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                raise ConfigurationError(f"{field} must contain finite numbers")
+            return
+        if isinstance(item, list):
+            for child in item:
+                validate(child)
+            return
+        if isinstance(item, dict):
+            if not all(isinstance(key, str) for key in item):
+                raise ConfigurationError(f"{field} keys must be strings")
+            for child in item.values():
+                validate(child)
+            return
+        raise ConfigurationError(f"{field} must contain JSON values")
+
+    validate(value)
+    return value
 
 
 def _optional_string(value: dict[str, Any], key: str) -> str | None:

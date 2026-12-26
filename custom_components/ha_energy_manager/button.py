@@ -29,6 +29,7 @@ async def async_setup_entry(
     vehicles = tuple(
         VehicleConfig.from_mapping(item)
         for item in entry.options.get(CONF_VEHICLES, [])
+        if not item.get("archived", False)
     )
     async_add_entities([RunEOSButton(coordinator, entry, vehicles)])
 

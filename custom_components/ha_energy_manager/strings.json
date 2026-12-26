@@ -27,11 +27,11 @@
           "add_device": "Add device",
           "fronius": "Add Fronius GEN24 / BYD",
           "edit_device": "Edit device",
-          "remove_device": "Remove device",
+          "remove_device": "Archive device",
           "automation": "Execution safety",
           "add_vehicle": "Add vehicle",
           "edit_vehicle": "Edit vehicle",
-          "remove_vehicle": "Remove vehicle",
+          "remove_vehicle": "Archive vehicle",
           "assign_vehicle": "Assign vehicle to wallbox"
         }
       },
@@ -51,6 +51,7 @@
           "name": "Device name",
           "device_type": "Device type",
           "eos_resource_id": "EOS resource ID",
+          "eos_settings": "EOS device settings (JSON object)",
           "control_type": "Control type",
           "control_entity_id": "Control entity",
           "dlm_health_entity_id": "DLM controller health",
@@ -81,6 +82,7 @@
         "data": {
           "name": "Storage name",
           "eos_resource_id": "EOS resource ID",
+          "eos_settings": "EOS device settings (JSON object)",
           "soc_entity_id": "State of charge (%)",
           "power_entity_id": "Battery power (W or kW)",
           "availability_entity_id": "Storage available",
@@ -97,7 +99,8 @@
         }
       },
       "remove_device": {
-        "title": "Remove device",
+        "title": "Archive device",
+        "description": "Archiving disables this record and keeps its EOS configuration.",
         "data": {
           "device_id": "Device"
         }
@@ -115,7 +118,9 @@
           "charge_start_datetime": "Earliest charge start (optional)",
           "availability_entity_id": "Vehicle available/connected binary sensor",
           "battery_capacity_kwh": "Configured battery capacity (kWh)",
-          "charge_rates": "Optional EOS charge-rate factors as JSON list"
+          "charge_rates": "Optional EOS charge-rate factors as JSON list",
+          "eos_settings": "Additional EOS device settings (JSON object)",
+          "adopt_existing_eos": "Explicitly adopt an existing EOS entry"
         }
       },
       "edit_vehicle": {
@@ -136,11 +141,14 @@
           "charge_start_datetime": "Earliest charge start (optional)",
           "availability_entity_id": "Vehicle available/connected binary sensor",
           "battery_capacity_kwh": "Configured battery capacity (kWh)",
-          "charge_rates": "Optional EOS charge-rate factors as JSON list"
+          "charge_rates": "Optional EOS charge-rate factors as JSON list",
+          "eos_settings": "Additional EOS device settings (JSON object)",
+          "adopt_existing_eos": "Explicitly adopt an existing EOS entry"
         }
       },
       "remove_vehicle": {
-        "title": "Remove vehicle",
+        "title": "Archive vehicle",
+        "description": "Archiving disables this record and keeps its EOS configuration.",
         "data": {
           "vehicle_id": "Vehicle"
         }
@@ -165,6 +173,7 @@
       "invalid_device": "Check the resource ID, entity assignments, limits and mode mappings. Active controls require valid readings. Unassign vehicles before changing the wallbox type.",
       "invalid_connection_options": "Timeout and polling interval must be valid whole seconds within the supported ranges.",
       "invalid_vehicle": "Check the vehicle ID, target and limit (whole percentages, target not above the limit), date-times, and that each vehicle has its own SoC sensor reporting %.",
+      "eos_conflict": "This EOS entry already exists with different settings. Review and explicitly adopt it before changing managed fields.",
       "departure_in_past": "The departure time must be in the future. Clear the field to delete it.",
       "cannot_connect": "Could not connect to EOS. Nothing was saved.",
       "invalid_response": "EOS did not confirm the saved vehicle values. Nothing was saved in Home Assistant.",

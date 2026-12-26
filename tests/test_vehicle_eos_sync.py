@@ -47,38 +47,49 @@ class _Session:
 
 def _vehicle(**values) -> VehicleConfig:
     return VehicleConfig.from_mapping(
-        {"vehicle_id": "car", "name": "Car", "target_soc_percentage": 80, **values}
+        {
+            "device_id": "local-car",
+            "vehicle_id": "car",
+            "name": "Car",
+            "target_soc_percentage": 80,
+            **values,
+        }
     )
 
 
-def _sync(session, vehicle, previous=None):
+def _sync(session, vehicle, previous=None, **options):
     client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")
-    asyncio.run(async_sync_vehicle_goals(client, vehicle, previous, UTC))
+    asyncio.run(async_sync_vehicle_goals(client, vehicle, previous, UTC, **options))
 
 
 def test_conflict_rereads_and_keeps_concurrent_changes():
     session = _Session(
-        _Response(200, {"device_id": "car"}, '"old"'),
+        _Response(200, {"other": {"device_id": "other"}}, '"old"'),
         _Response(412, {}),
-        _Response(200, {"device_id": "car", "capacity_wh": 5}, '"new"'),
+        _Response(200, {"other": {"device_id": "other", "custom": True}}, '"new"'),
+        _Response(200, {}),
         _Response(200, {}),
         _Response(
-            200, {"device_id": "car", "capacity_wh": 5, "min_soc_percentage": 80}
+            200,
+            {
+                "other": {"device_id": "other", "custom": True},
+                "car": {"device_id": "car", "min_soc_percentage": 80},
+            },
         ),
     )
 
     _sync(session, _vehicle())
 
-    put = [r for r in session.requests if r[0] == "PUT"]
+    put = [r for r in session.requests if r[0] == "PUT" and "headers" in r[2]]
     assert [r[2]["headers"] for r in put] == [
         {"If-Match": '"old"'},
         {"If-Match": '"new"'},
     ]
     assert put[1][2]["json"] == {
-        "device_id": "car",
-        "capacity_wh": 5,
-        "min_soc_percentage": 80,
+        "other": {"device_id": "other", "custom": True},
+        "car": {"device_id": "car", "min_soc_percentage": 80},
     }
+    assert session.requests[4][1].endswith("/v1/config/file")
 
 
 def test_conflicts_stop_after_bounded_attempts():
@@ -93,16 +104,27 @@ def test_conflicts_stop_after_bounded_attempts():
 
 
 def test_unchanged_values_are_verified_without_writing():
-    stored = {"min_soc_percentage": 80}
-    session = _Session(_Response(200, stored), _Response(200, stored))
+    stored = {"car": {"device_id": "car", "min_soc_percentage": 80}}
+    session = _Session(_Response(200, stored))
 
     _sync(session, _vehicle())
 
-    assert [r[0] for r in session.requests] == ["GET", "GET"]
+    assert [r[0] for r in session.requests] == ["GET"]
 
 
 def test_target_above_eos_upper_limit_is_rejected_before_writing():
-    session = _Session(_Response(200, {"max_soc_percentage": 70}))
+    session = _Session(
+        _Response(
+            200,
+            {
+                "car": {
+                    "device_id": "car",
+                    "min_soc_percentage": 80,
+                    "max_soc_percentage": 70,
+                }
+            },
+        )
+    )
 
     with pytest.raises(ConfigurationError, match="upper limit"):
         _sync(session, _vehicle())
@@ -121,14 +143,38 @@ def test_only_previously_managed_optional_values_are_cleared():
     untouched = build_managed_values(_vehicle(), None)
 
     assert cleared == {
+        "device_id": "car",
         "min_soc_percentage": 80,
         "max_soc_percentage": 100,
         "min_soc_deadline_datetime": None,
         "charge_rates": None,
     }
-    assert untouched == {"min_soc_percentage": 80}
+    assert untouched == {"device_id": "car", "min_soc_percentage": 80}
 
 
 def test_soc_must_be_whole_percentages():
     with pytest.raises(ConfigurationError, match="whole percentage"):
         _vehicle(target_soc_percentage=80.5)
+
+
+def test_vehicle_capacity_merges_into_configured_profile_adjustment():
+    vehicle = _vehicle(
+        battery_capacity_kwh=60,
+        eos_settings={"profile_adjustment": {"max_charge_power_w": 7000}},
+    )
+
+    assert build_managed_values(vehicle, None)["profile_adjustment"] == {
+        "max_charge_power_w": 7000,
+        "nominal_capacity_wh": 60000,
+    }
+
+
+def test_vehicle_capacity_rejects_conflicting_eos_capacity():
+    with pytest.raises(ConfigurationError, match="conflicts"):
+        build_managed_values(
+            _vehicle(
+                battery_capacity_kwh=60,
+                eos_settings={"profile_adjustment": {"nominal_capacity_wh": 50000}},
+            ),
+            None,
+        )

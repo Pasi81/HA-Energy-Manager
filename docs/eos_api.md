@@ -1,9 +1,10 @@
 # EOS API integration
 
-The adapter follows the checked EOS OpenAPI source at commit
-[`d9196460dbb0e7817246d775a5cf5e9f1d166cbe`](https://github.com/Akkudoktor-EOS/EOS/blob/d9196460dbb0e7817246d775a5cf5e9f1d166cbe/openapi.json),
-version `v0.4.2.dev2612212384451488`. The deployed integration should still be
-checked against its own `/openapi.json` before enabling device execution.
+The adapter follows the EOS `v0.4.2` release OpenAPI contract
+([release tag](https://github.com/Akkudoktor-EOS/EOS/tree/v0.4.2),
+commit `3f332ddae474a13312332f719e4a2aeccdc5cc0b`). The deployed integration
+should still be checked against its own `/openapi.json` before enabling device
+execution.
 
 ## Endpoints used
 
@@ -15,13 +16,27 @@ checked against its own `/openapi.json` before enabling device execution.
   configured signals prevent the request. The OpenAPI schema rejects query
   parameters.
 - `GET /v1/config/{path}` — read a nested value and its `ETag`.
-- `PUT /v1/config/{path}` — update the vehicle's nested config group using the
-  raw JSON value and `If-Match` from the preceding GET. The client itself does
-  not retry a `412`; the vehicle synchronization re-reads the group after a
-  conflict, re-applies only its own keys and tries at most three times, so
-  concurrent edits of other keys are kept. After a write the group is read back
-  and the managed values are compared; a mismatch fails the save and nothing is
-  stored in Home Assistant.
+- `PUT /v1/config/{path}` — replace the value at that nested path using raw
+  JSON and `If-Match` from the preceding GET. The device manager reads and
+  merges the whole keyed collection, changes only its device entry, re-reads
+  after an ETag conflict and retries at most three times. It reads back the
+  result and compares managed values before reporting success.
+- `PUT /v1/config/file` — persist the current EOS configuration file. This
+  endpoint has no request body; it saves the current in-memory configuration,
+  so the integration first updates only the managed device collection and
+  preserves every other collection and device. An unsupported endpoint,
+  validation rejection or failed persistence is reported as a sync error.
+
+The local manager supports verified EOS settings for batteries at
+`devices/batteries/<resource ID>` and vehicles at
+`devices/electric_vehicles/<vehicle ID>`. EOS v0.4.2 documents
+`profile_adjustment.nominal_capacity_wh` as required when the selected profile
+does not provide capacity; the manager does not invent a default, and EOS
+validation remains authoritative. Existing EOS entries that differ from local
+settings require explicit adoption. Adoption merges only the manager's
+configured fields and keeps unmanaged keys. Other logical device types have no
+verified EOS mapping and show an unsupported-sync status instead of guessing
+an EOS schema.
 
 Vehicle goals map as follows (path `devices/electric_vehicles/<vehicle ID>`):
 
@@ -33,14 +48,23 @@ Vehicle goals map as follows (path `devices/electric_vehicles/<vehicle ID>`):
 | Earliest charge start (optional) | `charge_start_datetime` |
 | Charge rates (optional) | `charge_rates` |
 
-Only these keys are written; every other key of the vehicle is preserved.
+Only managed vehicle goal keys and explicitly configured EOS settings are
+written; every other key of the vehicle is preserved.
 Deleting a previously set optional value writes `null` (EOS: end of the
 optimization horizon for the deadline); a vehicle that never had a departure
 never overwrites a deadline set directly in EOS. Clearing a previously set
 upper limit restores EOS's default of 100. A target above EOS's current upper
 limit is rejected. Departure times are entered in Home Assistant's time zone
-and stored with their UTC offset. Battery capacity is kept as local metadata;
-it is not sent to EOS without a confirmed config path.
+and stored with their UTC offset. Vehicle battery capacity maps to the verified
+`profile_adjustment.nominal_capacity_wh` field.
+
+The device manager exposes a read-only Home Assistant WebSocket contract for
+future consumers. Call `ha_energy_manager/list_devices`; its result includes
+`api_version: 1` and normalized records with separate `energy_manager`, `eos`
+and `dlm` sections. Consumers should depend on this versioned interface, not
+on the integration's internal Python data classes. It is not a control
+interface: EOS plan results do not confirm physical actuator behavior, and
+wallbox current limits remain owned by DLM.
 
 The runtime `soc` shape is vehicle ID to numeric percentage. The other
 available run fields (`forecasts`, `heat_source_blocks`, `absences` and
@@ -64,4 +88,4 @@ executor startup.
 Authentication is not configured; no authentication contract has been
 verified. The setup URL must not embed credentials or query parameters.
 Re-check the installed EOS OpenAPI before enabling execution, especially when
-its version differs from the checked snapshot.
+its version differs from the checked `v0.4.2` release.

@@ -27,11 +27,11 @@
           "add_device": "Gerät hinzufügen",
           "fronius": "Fronius GEN24 / BYD hinzufügen",
           "edit_device": "Gerät bearbeiten",
-          "remove_device": "Gerät entfernen",
+          "remove_device": "Gerät archivieren",
           "automation": "Ausführungssicherheit",
           "add_vehicle": "Fahrzeug hinzufügen",
           "edit_vehicle": "Fahrzeug bearbeiten",
-          "remove_vehicle": "Fahrzeug entfernen",
+          "remove_vehicle": "Fahrzeug archivieren",
           "assign_vehicle": "Fahrzeug einer Wallbox zuordnen"
         }
       },
@@ -51,6 +51,7 @@
           "name": "Gerätename",
           "device_type": "Gerätetyp",
           "eos_resource_id": "EOS-Ressourcen-ID",
+          "eos_settings": "EOS-Geräteeinstellungen (JSON-Objekt)",
           "control_type": "Steuerungsart",
           "control_entity_id": "Steuerungs-Entität",
           "dlm_health_entity_id": "DLM-Controllerstatus",
@@ -81,6 +82,7 @@
         "data": {
           "name": "Speichername",
           "eos_resource_id": "EOS-Ressourcen-ID",
+          "eos_settings": "EOS-Geräteeinstellungen (JSON-Objekt)",
           "soc_entity_id": "Ladestand (%)",
           "power_entity_id": "Speicherleistung (W oder kW)",
           "availability_entity_id": "Speicher verfügbar",
@@ -97,7 +99,8 @@
         }
       },
       "remove_device": {
-        "title": "Gerät entfernen",
+        "title": "Gerät archivieren",
+        "description": "Beim Archivieren wird dieser Eintrag deaktiviert und die EOS-Konfiguration behalten.",
         "data": {
           "device_id": "Gerät"
         }
@@ -115,7 +118,9 @@
           "charge_start_datetime": "Frühester Ladebeginn (optional)",
           "availability_entity_id": "Binärer Sensor für Verfügbarkeit/Anschluss",
           "battery_capacity_kwh": "Konfigurierte Batteriekapazität (kWh)",
-          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste"
+          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste",
+          "eos_settings": "Zusätzliche EOS-Geräteeinstellungen (JSON-Objekt)",
+          "adopt_existing_eos": "Vorhandenen EOS-Eintrag ausdrücklich übernehmen"
         }
       },
       "edit_vehicle": {
@@ -136,11 +141,14 @@
           "charge_start_datetime": "Frühester Ladebeginn (optional)",
           "availability_entity_id": "Binärer Sensor für Verfügbarkeit/Anschluss",
           "battery_capacity_kwh": "Konfigurierte Batteriekapazität (kWh)",
-          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste"
+          "charge_rates": "Optionale EOS-Laderatenfaktoren als JSON-Liste",
+          "eos_settings": "Zusätzliche EOS-Geräteeinstellungen (JSON-Objekt)",
+          "adopt_existing_eos": "Vorhandenen EOS-Eintrag ausdrücklich übernehmen"
         }
       },
       "remove_vehicle": {
-        "title": "Fahrzeug entfernen",
+        "title": "Fahrzeug archivieren",
+        "description": "Beim Archivieren wird dieser Eintrag deaktiviert und die EOS-Konfiguration behalten.",
         "data": {
           "vehicle_id": "Fahrzeug"
         }
@@ -165,6 +173,7 @@
       "invalid_device": "Ressourcen-ID, Entitäten, Grenzwerte und Moduszuordnung prüfen. Aktive Stellwerte erfordern gültige Rückmeldungen. Vor Änderung des Wallbox-Typs die Fahrzeugzuordnung lösen.",
       "invalid_connection_options": "Timeout und Abfrageintervall müssen gültige ganze Sekundenwerte innerhalb der erlaubten Grenzen sein.",
       "invalid_vehicle": "Fahrzeug-ID, Ziel und Obergrenze (ganze Prozent, Ziel nicht über der Obergrenze), Zeitangaben und einen eigenen Ladestandssensor je Fahrzeug in % prüfen.",
+      "eos_conflict": "Dieser EOS-Eintrag ist mit anderen Einstellungen bereits vorhanden. Vor Änderungen verwalteter Felder prüfen und ausdrücklich übernehmen.",
       "departure_in_past": "Die Abfahrtszeit muss in der Zukunft liegen. Zum Löschen das Feld leeren.",
       "cannot_connect": "Keine Verbindung zu EOS. Es wurde nichts gespeichert.",
       "invalid_response": "EOS hat die gespeicherten Fahrzeugwerte nicht bestätigt. In Home Assistant wurde nichts gespeichert.",

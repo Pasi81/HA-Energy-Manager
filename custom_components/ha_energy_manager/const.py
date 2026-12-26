@@ -11,6 +11,7 @@ CONF_REQUEST_TIMEOUT = "request_timeout"
 CONF_ENABLE_MANUAL_RUN = "enable_manual_run"
 CONF_DEVICES = "devices"
 CONF_VEHICLES = "vehicles"
+CONF_EOS_SYNC_STATUS = "eos_sync_status"
 CONF_EXECUTION_ENABLED = "execution_enabled"
 CONF_DRY_RUN = "dry_run"
 CONF_PV_POWER_ENTITY = "pv_power_entity_id"
@@ -32,6 +33,7 @@ MAX_ACTION_DELAY = timedelta(seconds=30)
 
 EOS_PLAN_ENDPOINT = "/v1/energy-management/plan"
 EOS_RUN_ENDPOINT = "/v1/energy-management/run"
+EOS_CONFIG_FILE_ENDPOINT = "/v1/config/file"
 
 SUPPORTED_INSTRUCTION_TYPES = frozenset(
     {

@@ -172,6 +172,10 @@ def _eos_vehicle(**extra):
     }
 
 
+def _eos_vehicles(**extra):
+    return {"car-1": _eos_vehicle(**extra)}
+
+
 def _vehicle_flow(monkeypatch, session, vehicles, states=None):
     entry = SimpleNamespace(
         data={"base_url": "http://eos.local"},
@@ -200,12 +204,14 @@ def _run_flow(flow, entry, coroutine):
 
 def test_editing_departure_merges_into_eos_and_keeps_other_settings(monkeypatch):
     session = _Session(
-        _Response(200, _eos_vehicle(), {"ETag": '"r1"'}),
+        _Response(200, _eos_vehicles(), {"ETag": '"r1"'}),
+        _Response(200, {}),
         _Response(200, {}),
         _Response(
             200,
-            _eos_vehicle(
-                min_soc_percentage=80, min_soc_deadline_datetime="2999-01-01T08:00:00Z"
+            _eos_vehicles(
+                min_soc_percentage=80,
+                min_soc_deadline_datetime="2999-01-01T08:00:00Z",
             ),
             {"ETag": '"r2"'},
         ),
@@ -230,6 +236,7 @@ def test_editing_departure_merges_into_eos_and_keeps_other_settings(monkeypatch)
                 "soc_entity_id": "sensor.car_soc",
                 "target_soc_percentage": 80,
                 "departure_datetime": "2999-01-01 09:00:00+01:00",
+                "adopt_existing_eos": True,
             }
         )
 
@@ -237,12 +244,15 @@ def test_editing_departure_merges_into_eos_and_keeps_other_settings(monkeypatch)
 
     assert "data" in result
     assert session.requests[1][2]["json"] == {
-        "device_id": "car-1",
-        "capacity_wh": 60000,
-        "existing_setting": {"keep": True},
-        "min_soc_percentage": 80,
-        "min_soc_deadline_datetime": "2999-01-01T09:00:00+01:00",
+        "car-1": {
+            "device_id": "car-1",
+            "capacity_wh": 60000,
+            "existing_setting": {"keep": True},
+            "min_soc_percentage": 80,
+            "min_soc_deadline_datetime": "2999-01-01T09:00:00+01:00",
+        }
     }
+    assert session.requests[2][1].endswith("/v1/config/file")
     (saved,) = result["data"]["vehicles"]
     assert saved["target_soc_percentage"] == 80
     assert saved["departure_datetime"] == "2999-01-01T09:00:00+01:00"
@@ -254,12 +264,14 @@ def test_departure_can_be_deleted_and_is_cleared_in_eos(monkeypatch):
     session = _Session(
         _Response(
             200,
-            _eos_vehicle(min_soc_deadline_datetime="2999-01-01T08:00:00+01:00"),
+            _eos_vehicles(min_soc_deadline_datetime="2999-01-01T08:00:00+01:00"),
             {"ETag": '"r1"'},
         ),
         _Response(200, {}),
+        _Response(200, {}),
         _Response(
-            200, _eos_vehicle(min_soc_percentage=70, min_soc_deadline_datetime=None)
+            200,
+            _eos_vehicles(min_soc_percentage=70, min_soc_deadline_datetime=None),
         ),
     )
     stored = {
@@ -273,13 +285,17 @@ def test_departure_can_be_deleted_and_is_cleared_in_eos(monkeypatch):
     async def edit(flow):
         await flow.async_step_edit_vehicle({"vehicle_id": "car-1"})
         return await flow.async_step_vehicle_settings(
-            {"name": "Car", "target_soc_percentage": 70}
+            {
+                "name": "Car",
+                "target_soc_percentage": 70,
+                "adopt_existing_eos": True,
+            }
         )
 
     result = _run_flow(flow, entry, edit)
 
     assert "data" in result
-    assert session.requests[1][2]["json"]["min_soc_deadline_datetime"] is None
+    assert session.requests[1][2]["json"]["car-1"]["min_soc_deadline_datetime"] is None
     assert result["data"]["vehicles"][0]["departure_datetime"] is None
 
 
@@ -288,23 +304,34 @@ def test_vehicle_without_departure_does_not_touch_an_existing_eos_deadline(
 ):
     deadline = "2999-01-01T08:00:00+01:00"
     session = _Session(
-        _Response(200, _eos_vehicle(min_soc_deadline_datetime=deadline), {"ETag": "1"}),
+        _Response(
+            200, _eos_vehicles(min_soc_deadline_datetime=deadline), {"ETag": "1"}
+        ),
+        _Response(200, {}),
         _Response(200, {}),
         _Response(
-            200, _eos_vehicle(min_soc_percentage=90, min_soc_deadline_datetime=deadline)
+            200,
+            _eos_vehicles(min_soc_percentage=90, min_soc_deadline_datetime=deadline),
         ),
     )
     flow, entry = _vehicle_flow(monkeypatch, session, [])
 
     async def add(flow):
         return await flow.async_step_add_vehicle(
-            {"vehicle_id": "car-1", "name": "Car", "target_soc_percentage": 90}
+            {
+                "vehicle_id": "car-1",
+                "name": "Car",
+                "target_soc_percentage": 90,
+                "adopt_existing_eos": True,
+            }
         )
 
     result = _run_flow(flow, entry, add)
 
     assert "data" in result
-    assert session.requests[1][2]["json"]["min_soc_deadline_datetime"] == deadline
+    assert (
+        session.requests[1][2]["json"]["car-1"]["min_soc_deadline_datetime"] == deadline
+    )
     assert result["data"]["vehicles"][0]["departure_datetime"] is None
 
 
@@ -349,15 +376,21 @@ def test_past_departure_and_shared_soc_source_are_rejected_before_eos(monkeypatc
 
 def test_failed_eos_verification_does_not_save_vehicle(monkeypatch):
     session = _Session(
-        _Response(200, _eos_vehicle(), {"ETag": '"r1"'}),
+        _Response(200, _eos_vehicles(), {"ETag": '"r1"'}),
         _Response(200, {}),
-        _Response(200, _eos_vehicle(min_soc_percentage=10)),
+        _Response(200, {}),
+        _Response(200, _eos_vehicles(min_soc_percentage=10)),
     )
     flow, entry = _vehicle_flow(monkeypatch, session, [])
 
     async def add(flow):
         return await flow.async_step_add_vehicle(
-            {"vehicle_id": "car-1", "name": "Car", "target_soc_percentage": 80}
+            {
+                "vehicle_id": "car-1",
+                "name": "Car",
+                "target_soc_percentage": 80,
+                "adopt_existing_eos": True,
+            }
         )
 
     result = _run_flow(flow, entry, add)

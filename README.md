@@ -27,6 +27,12 @@ Implemented:
   are merged into the EOS vehicle settings (other settings are kept) and
   verified by reading them back; EOS receives a 24-slot hourly
   `vehicle_available` schedule on explicit run requests.
+- Integrated device manager with stable local IDs, shared HA entity roles,
+  editable verified EOS settings, conflict-aware battery/vehicle synchronization,
+  persisted per-device sync status and archive/restore. EOS sync failures do
+  not block integration startup and remain visible for retry.
+- Read-only, versioned `ha_energy_manager/list_devices` WebSocket interface
+  for future consumers such as DLM; it does not expose a control path.
 - Opt-in executor for DDBC, OMBC and FRBC instructions.
 - Editable [Fronius GEN24 / BYD connector](docs/fronius_battery.md) with
   optional SoC, power, availability, storage mode, limits and reserve.
@@ -42,11 +48,10 @@ Implemented:
 
 Not implemented yet:
 
-- Vehicle capacity configuration through EOS and automatic vehicle identification.
 - Complete EOS run-request mapping and support for every instruction type.
 - Continuous DLM grant/availability/limit-reason entities and complete
   multi-charger failure handling.
-- Installed-device discovery, repairs and config migrations.
+- Installed-device discovery and repairs.
 - Authentication. No EOS authentication contract has been verified.
 
 Do not disable dry-run or enable execution until every mapping,
@@ -79,9 +84,10 @@ pre-releases require opting in to pre-release updates.
    automations are managed by the operator, not scanned or modified here.
 7. Add vehicles with **Add vehicle** and change them with **Edit vehicle**: set
    the charge target and the vehicle's own SoC sensor, and optionally a
-   departure time (clear the field to delete it). Saving writes the goals to
-   EOS first; if EOS does not confirm them nothing is saved here. Assign
-   vehicles to DLM wallboxes as needed.
+   departure time (clear the field to delete it). EOS synchronization status is
+   shown per record; local changes remain saved when EOS is unavailable, with
+   an explicit error and retry action. Assign vehicles to DLM wallboxes as
+   needed.
 8. Enable the manual EOS run button only if you want to request runs from Home
    Assistant.
 
@@ -103,12 +109,15 @@ The integration adds an **Energy Manager** entry to the Home Assistant sidebar.
 It shows the EOS plan and execution status, each wallbox with its assigned
 vehicle (state of charge, target, departure and plan), the home battery with its
 plan, and PV power/forecast from optional sensors. Administrators can edit a
-vehicle's target SoC, maximum SoC and departure (verified in EOS before saving),
-switch execution and dry-run, and choose the PV sensors. Saving reloads the
-integration. The gear icon next to the heading opens the settings editor in the
-panel: EOS connection, automation flags, devices (including Fronius GEN24 / BYD)
-and vehicles with wallbox assignment. It applies the same validation as the
-options flow under Devices & services, which remains available.
+vehicle's target SoC, maximum SoC and departure; the local edit is retained and
+EOS confirmation or a per-device error is reported separately. Administrators
+can also switch execution and dry-run, and choose the PV sensors. The gear icon
+next to the heading opens the **Gerätemanager** in
+the panel: EOS connection, automation flags, devices (including Fronius GEN24 /
+BYD) and vehicles with wallbox assignment. Device rows show EOS sync state and
+errors; administrators can retry synchronization, explicitly adopt conflicts,
+or archive/restore records. Archiving retains EOS configuration. The options
+flow under Devices & services remains available.
 
 ## Architecture and verified interfaces
 
