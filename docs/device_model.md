@@ -59,6 +59,12 @@ Vehicles have their own SoC sensor, charge target, optional departure and
 optional wallbox assignment; see [EOS API notes](eos_api.md) for verified EOS
 fields.
 
+The settings panel has a dedicated **Add wallbox** action. Its editor starts
+with DLM current control selected and execution disabled. It exposes the DLM
+request entity, health, granted-current and measured-power feedback, EOS mode
+mapping, and request range. Fields are shown according to device type and
+control mode; DLM remains responsible for safety limits and physical control.
+
 ## Preconditions for implementation
 
 - Add config-entry migrations before future changes to the stored device

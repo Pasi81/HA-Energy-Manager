@@ -1,13 +1,16 @@
 """Tests for the panel's configuration commands."""
 
+import asyncio
 from types import SimpleNamespace
 
 from homeassistant.config_entries import ConfigEntryState
 
+from custom_components.ha_energy_manager import websocket_api
 from custom_components.ha_energy_manager.websocket_api import (
     ws_delete_device,
     ws_delete_vehicle,
     ws_list_devices,
+    ws_save_device,
 )
 
 
@@ -97,3 +100,73 @@ def test_list_devices_exposes_normalized_read_only_registry() -> None:
     )
     assert vehicle["device_id"].startswith("vehicle-")
     assert vehicle["eos"]["resource_id"] == "car"
+
+
+def test_saving_a_wallbox_stores_its_dlm_mapping(monkeypatch) -> None:
+    hass, connection, saved, results = _setup()
+
+    def update_entry(updated, *, options):
+        updated.options = options
+        saved.update(options)
+
+    hass.config_entries.async_update_entry = update_entry
+    synced = []
+
+    async def sync_record(_hass, _entry, device_id, **kwargs):
+        synced.append((device_id, kwargs))
+        return {"state": "error", "code": "unsupported"}
+
+    tasks = []
+    hass.async_create_background_task = lambda coroutine, _name, **_kwargs: (
+        tasks.append(asyncio.create_task(coroutine))
+    )
+    monkeypatch.setattr(websocket_api, "async_sync_record", sync_record)
+
+    async def save_wallbox() -> None:
+        ws_save_device(
+            hass,
+            connection,
+            {
+                "id": 2,
+                "entry_id": "e1",
+                "device_id": "",
+                "device": {
+                    "name": "Carport",
+                    "device_type": "wallbox",
+                    "eos_resource_id": "carport",
+                    "control_type": "dlm_current",
+                    "control_entity_id": "number.dlm_request",
+                    "dlm_health_entity_id": "binary_sensor.dlm_health",
+                    "dlm_granted_current_entity_id": "sensor.dlm_granted",
+                    "actual_power_entity_id": "sensor.carport_power",
+                    "operation_modes": {"charge": 12},
+                    "control_min": 0,
+                    "control_max": 16,
+                    "control_step": 1,
+                    "enabled": False,
+                },
+            },
+        )
+        await asyncio.gather(*tasks)
+
+    asyncio.run(save_wallbox())
+
+    created = next(
+        device for device in saved["devices"] if device["eos_resource_id"] == "carport"
+    )
+    assert created["device_type"] == "wallbox"
+    assert created["control_type"] == "dlm_current"
+    assert created["control_entity_id"] == "number.dlm_request"
+    assert created["dlm_health_entity_id"] == "binary_sensor.dlm_health"
+    assert created["dlm_granted_current_entity_id"] == "sensor.dlm_granted"
+    assert created["actual_power_entity_id"] == "sensor.carport_power"
+    assert synced == [(created["device_id"], {"adopt_existing": False})]
+    assert results == [
+        (
+            "ok",
+            {
+                "device_id": created["device_id"],
+                "eos_sync": {"state": "error", "code": "unsupported"},
+            },
+        )
+    ]

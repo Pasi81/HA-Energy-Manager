@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- Add a dedicated wallbox action in the settings panel and show DLM
+  configuration fields only when they apply to the selected device and control
+  mode.
+- Label device and control types for users and omit archived wallboxes from
+  vehicle assignments.
+
 ## 0.4.0
 
 - Add an integrated device manager with stable local device IDs and a
