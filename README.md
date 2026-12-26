@@ -105,9 +105,10 @@ vehicle (state of charge, target, departure and plan), the home battery with its
 plan, and PV power/forecast from optional sensors. Administrators can edit a
 vehicle's target SoC, maximum SoC and departure (verified in EOS before saving),
 switch execution and dry-run, and choose the PV sensors. Saving reloads the
-integration. The gear icon next to the heading opens the integration's page
-under Devices & services, where the full configuration (EOS connection, devices,
-vehicles) is available.
+integration. The gear icon next to the heading opens the settings editor in the
+panel: EOS connection, automation flags, devices (including Fronius GEN24 / BYD)
+and vehicles with wallbox assignment. It applies the same validation as the
+options flow under Devices & services, which remains available.
 
 ## Architecture and verified interfaces
 

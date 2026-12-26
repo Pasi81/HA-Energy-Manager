@@ -33,7 +33,6 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         hass,
         webcomponent_name="ha-energy-manager-panel",
         frontend_url_path=PANEL_URL_PATH,
-        config_panel_domain=DOMAIN,
         module_url=_MODULE_URL,
         sidebar_title="Energy Manager",
         sidebar_icon="mdi:home-lightning-bolt",
