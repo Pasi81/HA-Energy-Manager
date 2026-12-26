@@ -8,13 +8,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HAEnergyManagerConfigEntry
-from .const import CONF_ENABLE_MANUAL_RUN, CONF_VEHICLES, DOMAIN
+from .const import CONF_ENABLE_MANUAL_RUN, DOMAIN
 from .coordinator import EOSCoordinator
 from .devices.models import ConfigurationError
 from .eos.client import EOSAPIError, EOSConnectionError
 from .eos.models import InvalidEOSResponse
-from .vehicles.availability import build_vehicle_availability, build_vehicle_soc
-from .vehicles.models import VehicleConfig
 
 
 async def async_setup_entry(
@@ -26,12 +24,7 @@ async def async_setup_entry(
     if not entry.options.get(CONF_ENABLE_MANUAL_RUN, False):
         return
     coordinator = entry.runtime_data
-    vehicles = tuple(
-        VehicleConfig.from_mapping(item)
-        for item in entry.options.get(CONF_VEHICLES, [])
-        if not item.get("archived", False)
-    )
-    async_add_entities([RunEOSButton(coordinator, entry, vehicles)])
+    async_add_entities([RunEOSButton(coordinator, entry)])
 
 
 class RunEOSButton(ButtonEntity):
@@ -46,10 +39,8 @@ class RunEOSButton(ButtonEntity):
         self,
         coordinator: EOSCoordinator,
         entry: HAEnergyManagerConfigEntry,
-        vehicles: tuple[VehicleConfig, ...],
     ) -> None:
         self.coordinator = coordinator
-        self._vehicles = vehicles
         self._attr_unique_id = f"{entry.entry_id}_run_eos"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry.entry_id)},
@@ -72,23 +63,17 @@ class RunEOSButton(ButtonEntity):
         self.async_write_ha_state()
 
     def _update_from_coordinator(self) -> None:
-        """Enable the button only while EOS plan polling succeeds."""
+        """Enable the button only while the latest EOS request succeeded."""
         self._attr_available = self.coordinator.last_update_success
 
     async def async_press(self) -> None:
-        runtime_overrides: dict[str, object] = {}
         try:
-            if self._vehicles:
-                runtime_overrides["vehicle_available"] = build_vehicle_availability(
-                    self.hass, self._vehicles
-                )
-                vehicle_soc = build_vehicle_soc(self.hass, self._vehicles)
-                if vehicle_soc:
-                    runtime_overrides["soc"] = vehicle_soc
-            plan = await self.coordinator.client.async_run(runtime_overrides)
+            plan = await self.coordinator.client.async_run(
+                self.coordinator.runtime_overrides()
+            )
         except ConfigurationError as err:
             raise HomeAssistantError(
-                f"EOS run skipped because vehicle input is invalid: {err}"
+                f"EOS run skipped because runtime input is invalid: {err}"
             ) from err
         except (EOSAPIError, EOSConnectionError, InvalidEOSResponse) as err:
             raise HomeAssistantError(f"EOS run failed: {err}") from err

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3
+
+- Automate EOS planning runs at the configured scan interval and include
+  configured fresh battery and vehicle SoC readings in the verified runtime
+  payload.
+- Correct EOS runtime-data documentation and clarify remaining unmapped
+  runtime inputs.
+
 ## 0.4.2
 
 - Replace separate wallbox, generic-device and Fronius add actions with one

@@ -525,7 +525,7 @@ const L = {
   connection: ["EOS-Verbindung", "EOS connection"],
   base_url: ["EOS-Server-URL", "EOS server URL"],
   request_timeout: ["Zeitlimit (s)", "Request timeout (s)"],
-  scan_interval: ["Abfrageintervall (s)", "Polling interval (s)"],
+  scan_interval: ["Plan-/Optimierungsintervall (s)", "Plan/optimization interval (s)"],
   automation: ["Automatisierung", "Automation"],
   execution_enabled: ["Ausführung aktiv", "Execution enabled"],
   dry_run: ["Testlauf (keine Schaltbefehle)", "Dry run (no switching)"],
@@ -552,6 +552,10 @@ const L = {
     "The resource ID must match an EOS resource. Wallbox IDs are offered from the current EOS plan; an invented ID cannot be mapped.",
   ],
   help: {
+    scan_interval: [
+      "Nach dem Abruf des vorhandenen Plans startet HAEM alle diese Sekunden einen neuen EOS-Lauf mit aktuellem Batterie-/Fahrzeug-SoC und Fahrzeugverfügbarkeit.",
+      "After loading the existing plan, HAEM starts an EOS run at this interval using current battery/vehicle SoC and vehicle availability.",
+    ],
     name: ["Anzeigename im Gerätemanager.", "Display name in the device manager."],
     device_type: ["Legt fest, welche Einstellungen und Sicherheitsprüfungen gelten.", "Determines which settings and safety checks apply."],
     eos_resource_id: ["EOS-Ressourcen-ID aus dem aktuellen Plan. Sie muss exakt mit EOS übereinstimmen.", "EOS resource ID from the current plan; it must exactly match EOS."],
@@ -1235,7 +1239,7 @@ const EDITOR = {
       <div class="card form" data-section="connection">
         <label>${this._l("base_url")}<input name="base_url" value="${esc(conn.base_url)}"></label>
         <label>${this._l("request_timeout")}<input name="request_timeout" type="number" step="1" min="${conn.limits.timeout[0]}" max="${conn.limits.timeout[1]}" value="${conn.request_timeout}"></label>
-        <label>${this._l("scan_interval")}<input name="scan_interval" type="number" step="1" min="${conn.limits.scan_interval[0]}" max="${conn.limits.scan_interval[1]}" value="${conn.scan_interval}"></label>
+        <label>${this._l("scan_interval")}<input name="scan_interval" type="number" step="1" min="${conn.limits.scan_interval[0]}" max="${conn.limits.scan_interval[1]}" value="${conn.scan_interval}"><small class="muted">${this._fieldHelp({ key: "scan_interval" })}</small></label>
         <button data-action="save-connection">${this._l("save")}</button>
       </div>
       <h2>${this._l("automation")}</h2>

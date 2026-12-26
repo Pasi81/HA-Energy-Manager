@@ -8,7 +8,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.ha_energy_manager.devices.models import ConfigurationError
+from custom_components.ha_energy_manager.devices.models import (
+    ConfigurationError,
+    DeviceType,
+)
+from custom_components.ha_energy_manager.eos.runtime import build_runtime_overrides
 from custom_components.ha_energy_manager.vehicles.availability import (
     build_vehicle_availability,
     build_vehicle_soc,
@@ -112,3 +116,48 @@ def test_stale_soc_sensor_rejects_eos_run_input():
 
     with pytest.raises(ConfigurationError, match="stale"):
         build_vehicle_soc(cast(HomeAssistant, hass), (vehicle,))
+
+
+def test_runtime_inputs_include_fresh_battery_and_vehicle_soc():
+    hass = _Hass("on")
+    now = datetime.now(UTC)
+    hass.states.values.update(
+        {
+            "sensor.battery_soc": SimpleNamespace(
+                state="42",
+                last_updated=now,
+                attributes={"unit_of_measurement": "%"},
+            ),
+            "sensor.vehicle_soc": SimpleNamespace(
+                state="58.4",
+                last_updated=now,
+                attributes={"unit_of_measurement": "%"},
+            ),
+        }
+    )
+    battery = SimpleNamespace(
+        device_type=DeviceType.BATTERY,
+        eos_resource_id="battery-1",
+        name="Battery",
+        soc_entity_id="sensor.battery_soc",
+        archived=False,
+    )
+    vehicle = _vehicle(soc_entity_id="sensor.vehicle_soc")
+
+    runtime = build_runtime_overrides(cast(HomeAssistant, hass), (battery,), (vehicle,))
+
+    assert runtime["soc"] == {"battery-1": 42.0, "vehicle-1": 58.4}
+    assert runtime["vehicle_available"] == {"vehicle-1": [True] * 24}
+
+
+def test_archived_device_soc_is_not_sent_to_eos():
+    hass = _Hass("on")
+    battery = SimpleNamespace(
+        device_type=DeviceType.BATTERY,
+        eos_resource_id="battery-1",
+        name="Archived battery",
+        soc_entity_id="sensor.missing",
+        archived=True,
+    )
+
+    assert build_runtime_overrides(cast(HomeAssistant, hass), (battery,), ()) == {}

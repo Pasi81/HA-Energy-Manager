@@ -37,11 +37,11 @@
       },
       "connection": {
         "title": "EOS connection",
-        "description": "Connection changes are tested against the current EOS plan before saving.",
+        "description": "After loading the current EOS plan, HAEM requests a new planning run at this interval.",
         "data": {
           "base_url": "EOS server URL",
           "request_timeout": "Request timeout (seconds)",
-          "scan_interval": "Plan polling interval (seconds)"
+          "scan_interval": "Plan/optimization interval (seconds)"
         }
       },
       "add_device": {
@@ -171,7 +171,7 @@
     },
     "error": {
       "invalid_device": "Check the resource ID, entity assignments, limits and mode mappings. Active controls require valid readings. Unassign vehicles before changing the wallbox type.",
-      "invalid_connection_options": "Timeout and polling interval must be valid whole seconds within the supported ranges.",
+      "invalid_connection_options": "Timeout and plan/optimization interval must be valid whole seconds within the supported ranges.",
       "invalid_vehicle": "Check the vehicle ID, target and limit (whole percentages, target not above the limit), date-times, and that each vehicle has its own SoC sensor reporting %.",
       "eos_conflict": "This EOS entry already exists with different settings. Review and explicitly adopt it before changing managed fields.",
       "departure_in_past": "The departure time must be in the future. Clear the field to delete it.",

@@ -8,8 +8,8 @@ disabled by default.
 
 | Operation | Contract | Integration behavior |
 |---|---|---|
-| `GET /v1/energy-management/plan` | Returns `EnergyManagementPlan` | Poll and validate required fields and supported instruction types |
-| `POST /v1/energy-management/run` | Runs stored configuration; optional runtime data; returns `EnergyManagementPlan` | Explicit button, optional `vehicle_available` and `soc` |
+| `GET /v1/energy-management/plan` | Returns `EnergyManagementPlan` | Load and validate the existing plan at startup |
+| `POST /v1/energy-management/run` | Runs stored configuration; optional runtime data; returns `EnergyManagementPlan` | Run at the configured scan interval and optionally by button; send `vehicle_available` and configured fresh battery/vehicle `soc` |
 
 `EnergyManagementPlan` requires `id`, `generated_at` and `instructions`.
 `valid_from` and `valid_until` are optional timezone-aware date-times;
@@ -20,7 +20,10 @@ The verified `POST /v1/energy-management/run` body accepts the optional
 `vehicle_available` object as vehicle ID to a list of exactly 24 booleans. Each
 slot represents one hour beginning at the runtime rounded down to the hour.
 Configured vehicles without an availability signal are sent as unavailable;
-an unknown/unavailable configured signal rejects the run request.
+an unknown/unavailable configured signal rejects the run request. After the
+initial plan fetch, the periodic coordinator calls `POST /run` at the
+configured scan interval and uses the returned plan. The optional button uses
+the same runtime-input builder.
 
 The API source snapshot lists instruction discriminators:
 `PEBCInstruction`, `PPBCScheduleInstruction`,
@@ -73,11 +76,12 @@ establishes entity IDs for a user's installation.
 ## Unknowns that block complete automation and acceptance
 
 - EOS authorization and deployed API version.
-- Full runtime-field mapping for EOS `POST /run`, including user targets and
-  live observations.
+- Runtime mappings beyond the currently sent vehicle availability and battery/
+  vehicle SoC: forecast series are intentionally left to EOS-configured
+  providers. Heat-source blocks, absences, changed-device triggers and other
+  user targets are not supplied by HAEM.
 - Device/resource and mode mapping for every EOS instruction type. Current
   execution is limited to explicitly mapped DDBC, OMBC and FRBC instructions.
-- How user preferences and live observations map to EOS run request properties.
 - DLM limit-reason and continuous per-wallbox feedback contracts.
 - Hardware-specific Fronius persistence and reset behavior.
 - Device-specific safe fallback values and manual-override policy.

@@ -37,11 +37,11 @@
       },
       "connection": {
         "title": "EOS-Verbindung",
-        "description": "Änderungen werden vor dem Speichern anhand des aktuellen EOS-Plans geprüft.",
+        "description": "Nach dem Laden des aktuellen EOS-Plans fordert HAEM in diesem Intervall einen neuen Optimierungslauf an.",
         "data": {
           "base_url": "EOS-Server-URL",
           "request_timeout": "Anfrage-Timeout (Sekunden)",
-          "scan_interval": "Plan-Abfrageintervall (Sekunden)"
+          "scan_interval": "Plan-/Optimierungsintervall (Sekunden)"
         }
       },
       "add_device": {
@@ -171,7 +171,7 @@
     },
     "error": {
       "invalid_device": "Ressourcen-ID, Entitäten, Grenzwerte und Moduszuordnung prüfen. Aktive Stellwerte erfordern gültige Rückmeldungen. Vor Änderung des Wallbox-Typs die Fahrzeugzuordnung lösen.",
-      "invalid_connection_options": "Timeout und Abfrageintervall müssen gültige ganze Sekundenwerte innerhalb der erlaubten Grenzen sein.",
+      "invalid_connection_options": "Timeout und Plan-/Optimierungsintervall müssen gültige ganze Sekundenwerte innerhalb der erlaubten Grenzen sein.",
       "invalid_vehicle": "Fahrzeug-ID, Ziel und Obergrenze (ganze Prozent, Ziel nicht über der Obergrenze), Zeitangaben und einen eigenen Ladestandssensor je Fahrzeug in % prüfen.",
       "eos_conflict": "Dieser EOS-Eintrag ist mit anderen Einstellungen bereits vorhanden. Vor Änderungen verwalteter Felder prüfen und ausdrücklich übernehmen.",
       "departure_in_past": "Die Abfahrtszeit muss in der Zukunft liegen. Zum Löschen das Feld leeren.",

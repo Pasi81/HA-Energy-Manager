@@ -25,7 +25,7 @@ async def async_setup_entry(
 
 
 class EOSConnectionSensor(BinarySensorEntity):
-    """Report whether the latest EOS plan poll succeeded."""
+    """Report whether the latest EOS request succeeded."""
 
     _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY

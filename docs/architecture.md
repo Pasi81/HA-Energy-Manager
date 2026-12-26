@@ -10,7 +10,7 @@ Device manager / config flow
 Stable device records ----> EOS config sync
        |
        v
-EOS client ---- GET latest plan / explicit POST run ----> Akkudoktor EOS
+EOS client ---- config API / POST run / GET plan ----> Akkudoktor EOS
        |
        v
 Coordinator -> plan validation -> status sensors / diagnostics
@@ -20,6 +20,17 @@ Opt-in executor -> explicit device mapping -> HA service -> read-back
 ```
 
 ## Current boundary
+
+HA Energy Manager owns its EOS API communication: it writes only its managed,
+verified configuration; sends currently mapped runtime values; and retrieves
+and validates plans. It does not rely on the EOS Home Assistant adapter to
+submit these values. At present, configuration sync is verified for batteries
+and vehicles. HAEM loads the existing plan at startup, then sends a planning
+run at the configured scan interval; the optional manual-run button uses the
+same request builder. Runtime inputs include vehicle availability and fresh
+battery/vehicle SoC. Forecast series are omitted so EOS continues using its
+configured providers; heat-source blocks, absences and changed-device triggers
+are not supplied by HAEM. HAEM does not modify EOS's unmanaged global settings.
 
 The executor is present but disabled by default, and dry-run is enabled by
 default. It only supports DDBC, OMBC and FRBC instructions with explicit

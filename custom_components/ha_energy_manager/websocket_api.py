@@ -317,7 +317,7 @@ def _eos_resource_options(entry: ConfigEntry) -> list[dict[str, Any]]:
 async def ws_update_connection(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
 ) -> None:
-    """Verify and save the EOS endpoint and polling times."""
+    """Verify and save the EOS endpoint and planning interval."""
     entry = _entry(hass, connection, msg)
     if entry is None:
         return

@@ -10,11 +10,13 @@ execution.
 
 - `GET /v1/energy-management/plan` — fetch and validate the latest plan.
 - `POST /v1/energy-management/run` — request a plan. The integration sends
-  optional `soc` values only for configured, fresh sensors and
-  `vehicle_available` schedules only for configured vehicles. The latter is a
-  map from vehicle ID to exactly 24 hourly booleans. Unknown/unavailable
-  configured signals prevent the request. The OpenAPI schema rejects query
-  parameters.
+  optional `soc` values for configured, fresh battery and vehicle sensors,
+  keyed by EOS resource/vehicle ID, and `vehicle_available` schedules for
+  configured vehicles. The latter is a map from vehicle ID to exactly 24
+  hourly booleans. Unknown/unavailable configured signals prevent the request.
+  HAEM fetches the existing plan at startup and then posts runs at the
+  configured scan interval; the manual button uses the same inputs. The
+  OpenAPI schema rejects query parameters.
 - `GET /v1/config/{path}` — read a nested value and its `ETag`.
 - `PUT /v1/config/{path}` — replace the value at that nested path using raw
   JSON and `If-Match` from the preceding GET. The device manager reads and
@@ -74,10 +76,12 @@ on the integration's internal Python data classes. It is not a control
 interface: EOS plan results do not confirm physical actuator behavior, and
 wallbox current limits remain owned by DLM.
 
-The runtime `soc` shape is vehicle ID to numeric percentage. The other
-available run fields (`forecasts`, `heat_source_blocks`, `absences` and
-`changed_devices`) are not sent: their mappings to current HA sources have not
-been verified.
+The runtime `soc` shape is EOS device ID to numeric percentage for batteries
+and vehicles. The other available run fields (`forecasts`,
+`heat_source_blocks`, `absences` and `changed_devices`) are not sent. Omitted
+forecast series continue to use EOS's configured providers; HAEM does not
+overwrite that global configuration. Heat-source blocks, absences and
+changed-device events remain unsupplied by HAEM.
 
 The legacy `POST /v1/optimize` endpoint is not used. Its response is different
 and the API describes separate slot-resolution behavior.

@@ -164,7 +164,7 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     async def async_step_connection(
         self, user_input: dict[str, object] | None = None
     ) -> ConfigFlowResult:
-        """Configure and verify EOS endpoint and poll timing."""
+        """Configure and verify EOS endpoint and planning interval."""
         errors: dict[str, str] = {}
         if user_input is not None:
             raw_url = user_input.get(CONF_BASE_URL)

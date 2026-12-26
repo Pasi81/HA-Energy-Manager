@@ -13,13 +13,20 @@ reported as API version `v0.4.2.dev2612212384451488`.
   `EnergyManagementPlan`.
 - `POST /v1/energy-management/run` runs with stored configuration and returns
   an `EnergyManagementPlan`; its body may contain runtime observations and
-  `changed_devices`. The current integration sends `{}` and does not invent
-  observation fields.
+  `changed_devices`. HAEM loads the existing plan at startup, then calls this
+  endpoint automatically at the configured scan interval; the optional
+  manual-run button can also trigger it. Runtime values include configured
+  fresh battery/vehicle `soc` readings and `vehicle_available` schedules.
+  HAEM omits `forecasts`, so EOS continues using its configured forecast
+  providers. `heat_source_blocks`, `absences` and `changed_devices` are not
+  supplied by HAEM.
 - The plan has required `id`, `generated_at` and `instructions`; optional
   `valid_from` and exclusive `valid_until`; and optional `comment`.
 - Plan instruction objects are discriminated by `type`. The checked document
-  lists seven types. The integration currently rejects unknown types and does
-  not execute any instructions.
+  lists seven types. HAEM validates supported plan types but its opt-in
+  executor currently handles only explicitly mapped DDBC, OMBC and FRBC
+  instructions; execution is disabled by default and dry-run is enabled by
+  default.
 - The separate `POST /v1/optimize` endpoint has a different response model
   and documents slot-resolution fields. It is not used by this integration.
 - EOS documentation for its Home Assistant adapter warns that instruction

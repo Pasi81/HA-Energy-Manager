@@ -157,13 +157,15 @@ async def async_setup_entry(
         or isinstance(scan_interval, bool)
         or not MIN_SCAN_INTERVAL <= scan_interval <= MAX_SCAN_INTERVAL
     ):
-        raise ConfigEntryError("EOS polling interval is outside the supported range")
+        raise ConfigEntryError("EOS planning interval is outside the supported range")
     client = EOSClient(async_get_clientsession(hass), base_url, timeout)
     coordinator = EOSCoordinator(
         hass,
         entry,
         client,
         timedelta(seconds=scan_interval),
+        devices,
+        vehicles,
     )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

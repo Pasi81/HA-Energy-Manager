@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from ..devices.measurements import read_soc
 from ..devices.models import ConfigurationError
 from .models import VehicleConfig
 
@@ -72,22 +72,7 @@ def build_vehicle_soc(
             continue
         if vehicle.soc_entity_id is None:
             continue
-        state = hass.states.get(vehicle.soc_entity_id)
-        if state is None or state.state in ("unknown", "unavailable"):
-            raise ConfigurationError(f"SoC entity for {vehicle.name!r} is unavailable")
-        if (dt_util.utcnow() - state.last_updated).total_seconds() > 900:
-            raise ConfigurationError(f"SoC entity for {vehicle.name!r} is stale")
-        if state.attributes.get("unit_of_measurement") not in (None, "%"):
-            raise ConfigurationError(f"SoC entity for {vehicle.name!r} must report %")
-        try:
-            soc = float(state.state)
-        except ValueError as err:
-            raise ConfigurationError(
-                f"SoC entity for {vehicle.name!r} is invalid"
-            ) from err
-        if not math.isfinite(soc) or not 0 <= soc <= 100:
-            raise ConfigurationError(
-                f"SoC entity for {vehicle.name!r} is outside 0-100 percent"
-            )
-        readings[vehicle.vehicle_id] = soc
+        readings[vehicle.vehicle_id] = read_soc(
+            hass, vehicle.soc_entity_id, vehicle.name
+        )
     return readings

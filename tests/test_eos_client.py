@@ -1,6 +1,7 @@
 """Tests for conditional EOS vehicle configuration updates."""
 
 import asyncio
+from datetime import UTC, datetime
 from typing import cast
 
 import aiohttp
@@ -72,6 +73,31 @@ def test_config_update_uses_raw_value_and_get_etag():
         "max_soc_percentage": 90,
     }
     assert write_request[2]["headers"] == {"If-Match": '"revision-1"'}
+
+
+def test_run_posts_verified_runtime_overrides():
+    runtime = {
+        "soc": {"battery-1": 42.0, "vehicle-1": 58.4},
+        "vehicle_available": {"vehicle-1": [True] * 24},
+    }
+    session = _Session(
+        _Response(
+            200,
+            {
+                "id": "plan-1",
+                "generated_at": datetime.now(UTC).isoformat(),
+                "instructions": [],
+            },
+        )
+    )
+    client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")
+
+    asyncio.run(client.async_run(runtime))
+
+    method, url, kwargs = session.requests[0]
+    assert method == "POST"
+    assert url.endswith("/v1/energy-management/run")
+    assert kwargs["json"] == runtime
 
 
 def test_config_etag_conflict_is_reported_without_retry():
