@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from homeassistant.components import websocket_api
@@ -10,19 +11,35 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from .config_flow import DepartureInPastError, asdict_vehicle
+from .config_flow import (
+    DepartureInPastError,
+    _normalize_base_url,
+    _validate_connection,
+    asdict_device,
+    asdict_vehicle,
+    validate_control_entity,
+    validate_vehicle,
+)
 from .const import (
     CONF_BASE_URL,
+    CONF_DEVICES,
     CONF_DRY_RUN,
+    CONF_ENABLE_MANUAL_RUN,
     CONF_EXECUTION_ENABLED,
     CONF_PV_FORECAST_ENTITY,
     CONF_PV_POWER_ENTITY,
     CONF_REQUEST_TIMEOUT,
+    CONF_SCAN_INTERVAL,
     CONF_VEHICLES,
     DEFAULT_REQUEST_TIMEOUT,
+    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MAX_REQUEST_TIMEOUT,
+    MAX_SCAN_INTERVAL,
+    MIN_REQUEST_TIMEOUT,
+    MIN_SCAN_INTERVAL,
 )
-from .devices.models import ConfigurationError
+from .devices.models import ConfigurationError, ControlType, DeviceConfig, DeviceType
 from .eos.client import EOSAPIError, EOSClient, EOSConfigConflict, EOSConnectionError
 from .eos.models import InvalidEOSResponse
 from .status import build_status
@@ -42,6 +59,12 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_update_vehicle)
     websocket_api.async_register_command(hass, ws_update_settings)
+    websocket_api.async_register_command(hass, ws_get_config)
+    websocket_api.async_register_command(hass, ws_save_device)
+    websocket_api.async_register_command(hass, ws_delete_device)
+    websocket_api.async_register_command(hass, ws_save_vehicle)
+    websocket_api.async_register_command(hass, ws_delete_vehicle)
+    websocket_api.async_register_command(hass, ws_update_connection)
 
 
 def _loaded_entries(hass: HomeAssistant) -> list[ConfigEntry]:
@@ -177,6 +200,7 @@ async def ws_update_settings(
     allowed = {
         CONF_EXECUTION_ENABLED: bool,
         CONF_DRY_RUN: bool,
+        CONF_ENABLE_MANUAL_RUN: bool,
         CONF_PV_POWER_ENTITY: str,
         CONF_PV_FORECAST_ENTITY: str,
     }
@@ -199,6 +223,313 @@ async def ws_update_settings(
             return
         update[key] = value
     _save_options(hass, entry, update)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command({"type": f"{DOMAIN}/get_config", "entry_id": str})
+@websocket_api.require_admin
+@callback
+def ws_get_config(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Return the editable configuration of one entry."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    options = entry.options
+    connection.send_result(
+        msg["id"],
+        {
+            "connection": {
+                CONF_BASE_URL: options.get(CONF_BASE_URL, entry.data[CONF_BASE_URL]),
+                CONF_REQUEST_TIMEOUT: options.get(
+                    CONF_REQUEST_TIMEOUT, DEFAULT_REQUEST_TIMEOUT
+                ),
+                CONF_SCAN_INTERVAL: options.get(
+                    CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+                ),
+                "limits": {
+                    "timeout": [MIN_REQUEST_TIMEOUT, MAX_REQUEST_TIMEOUT],
+                    "scan_interval": [MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL],
+                },
+            },
+            "automation": {
+                CONF_EXECUTION_ENABLED: options.get(CONF_EXECUTION_ENABLED) is True,
+                CONF_DRY_RUN: options.get(CONF_DRY_RUN) is not False,
+                CONF_ENABLE_MANUAL_RUN: options.get(CONF_ENABLE_MANUAL_RUN) is True,
+            },
+            "devices": [item for item in options.get(CONF_DEVICES, [])],
+            "vehicles": [item for item in options.get(CONF_VEHICLES, [])],
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/update_connection",
+        "entry_id": str,
+        "base_url": str,
+        "request_timeout": int,
+        "scan_interval": int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_update_connection(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Verify and save the EOS endpoint and polling times."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    timeout = msg["request_timeout"]
+    interval = msg["scan_interval"]
+    if (
+        not MIN_REQUEST_TIMEOUT <= timeout <= MAX_REQUEST_TIMEOUT
+        or not MIN_SCAN_INTERVAL <= interval <= MAX_SCAN_INTERVAL
+    ):
+        connection.send_error(msg["id"], "invalid_format", "Value out of range")
+        return
+    try:
+        base_url = _normalize_base_url(msg["base_url"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_format", "Invalid EOS URL")
+        return
+    try:
+        await _validate_connection(hass, base_url, timeout)
+    except EOSConnectionError:
+        connection.send_error(msg["id"], "cannot_connect", "Could not reach EOS")
+        return
+    except (InvalidEOSResponse, EOSAPIError):
+        connection.send_error(
+            msg["id"], "invalid_response", "EOS returned no valid plan"
+        )
+        return
+    _save_options(
+        hass,
+        entry,
+        {
+            CONF_BASE_URL: base_url,
+            CONF_REQUEST_TIMEOUT: timeout,
+            CONF_SCAN_INTERVAL: interval,
+        },
+    )
+    connection.send_result(msg["id"], {})
+
+
+def _configured_devices(entry: ConfigEntry) -> list[DeviceConfig]:
+    return [
+        DeviceConfig.from_mapping(item) for item in entry.options.get(CONF_DEVICES, [])
+    ]
+
+
+def _configured_vehicles(entry: ConfigEntry) -> list[VehicleConfig]:
+    return [
+        VehicleConfig.from_mapping(item)
+        for item in entry.options.get(CONF_VEHICLES, [])
+    ]
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/save_device",
+        "entry_id": str,
+        "device_id": str,
+        "device": dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Add a device, or edit one when device_id is set."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    try:
+        existing = _configured_devices(entry)
+        vehicles = _configured_vehicles(entry)
+        editing = next((d for d in existing if d.device_id == msg["device_id"]), None)
+        if msg["device_id"] and editing is None:
+            connection.send_error(msg["id"], "not_found", "Unknown device")
+            return
+        raw = {
+            key: value
+            for key, value in msg["device"].items()
+            if value not in (None, "")
+        }
+        raw["device_id"] = editing.device_id if editing else uuid.uuid4().hex
+        device = DeviceConfig.from_mapping(raw)
+        validate_control_entity(hass, device)
+        if any(
+            other.eos_resource_id == device.eos_resource_id
+            or set(other.control_entity_ids).intersection(device.control_entity_ids)
+            for other in existing
+            if other.device_id != device.device_id
+        ) or any(v.vehicle_id == device.eos_resource_id for v in vehicles):
+            raise ConfigurationError("Duplicate resource or control entity")
+        if device.control_type is not ControlType.DLM_CURRENT and any(
+            v.charger_device_id == device.device_id for v in vehicles
+        ):
+            raise ConfigurationError("Unassign the vehicle first")
+    except (ConfigurationError, ValueError, TypeError, KeyError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    if editing:
+        existing[existing.index(editing)] = device
+    else:
+        existing.append(device)
+    _save_options(hass, entry, {CONF_DEVICES: [asdict_device(d) for d in existing]})
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/delete_device", "entry_id": str, "device_id": str}
+)
+@websocket_api.require_admin
+@callback
+def ws_delete_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Remove a device and unassign its vehicle."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    devices = _configured_devices(entry)
+    if not any(d.device_id == msg["device_id"] for d in devices):
+        connection.send_error(msg["id"], "not_found", "Unknown device")
+        return
+    vehicles = [
+        {
+            **asdict_vehicle(v),
+            "charger_device_id": (
+                None if v.charger_device_id == msg["device_id"] else v.charger_device_id
+            ),
+        }
+        for v in _configured_vehicles(entry)
+    ]
+    _save_options(
+        hass,
+        entry,
+        {
+            CONF_DEVICES: [
+                asdict_device(d) for d in devices if d.device_id != msg["device_id"]
+            ],
+            CONF_VEHICLES: vehicles,
+        },
+    )
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/save_vehicle",
+        "entry_id": str,
+        "vehicle_id": str,
+        "vehicle": dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_vehicle(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Add a vehicle, or edit one when vehicle_id is set; verify goals in EOS."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    try:
+        devices = _configured_devices(entry)
+        vehicles = _configured_vehicles(entry)
+        editing = next((v for v in vehicles if v.vehicle_id == msg["vehicle_id"]), None)
+        if msg["vehicle_id"] and editing is None:
+            connection.send_error(msg["id"], "not_found", "Unknown vehicle")
+            return
+        raw = {
+            key: value
+            for key, value in msg["vehicle"].items()
+            if value not in (None, "")
+        }
+        if editing:
+            raw["vehicle_id"] = editing.vehicle_id
+        for key in ("departure_datetime", "charge_start_datetime"):
+            raw[key] = _local_datetime(raw.get(key))
+        vehicle = VehicleConfig.from_mapping(raw)
+        validate_vehicle(hass, vehicle, editing, vehicles, devices)
+        charger = vehicle.charger_device_id
+        if charger is not None and not any(
+            d.device_id == charger
+            and d.device_type is DeviceType.WALLBOX
+            and d.control_type is ControlType.DLM_CURRENT
+            for d in devices
+        ):
+            raise ConfigurationError("Vehicle must use a configured DLM wallbox")
+        await async_sync_vehicle_goals(
+            _eos_client(hass, entry),
+            vehicle,
+            editing,
+            dt_util.get_default_time_zone(),
+        )
+    except EOSConfigConflict:
+        connection.send_error(msg["id"], "config_conflict", "EOS changed concurrently")
+        return
+    except EOSConnectionError:
+        connection.send_error(msg["id"], "cannot_connect", "Could not reach EOS")
+        return
+    except InvalidEOSResponse:
+        connection.send_error(msg["id"], "invalid_response", "EOS did not keep it")
+        return
+    except EOSAPIError:
+        connection.send_error(msg["id"], "config_rejected", "EOS rejected the change")
+        return
+    except (ConfigurationError, ValueError, TypeError, KeyError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+
+    saved: list[dict[str, Any]] = []
+    for item in vehicles:
+        if item.vehicle_id == vehicle.vehicle_id:
+            continue
+        data = asdict_vehicle(item)
+        if vehicle.charger_device_id and item.charger_device_id == (
+            vehicle.charger_device_id
+        ):
+            data["charger_device_id"] = None
+        saved.append(data)
+    if editing:
+        saved.insert(vehicles.index(editing), asdict_vehicle(vehicle))
+    else:
+        saved.append(asdict_vehicle(vehicle))
+    _save_options(hass, entry, {CONF_VEHICLES: saved})
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/delete_vehicle", "entry_id": str, "vehicle_id": str}
+)
+@websocket_api.require_admin
+@callback
+def ws_delete_vehicle(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Remove a vehicle."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    vehicles = _configured_vehicles(entry)
+    if not any(v.vehicle_id == msg["vehicle_id"] for v in vehicles):
+        connection.send_error(msg["id"], "not_found", "Unknown vehicle")
+        return
+    _save_options(
+        hass,
+        entry,
+        {
+            CONF_VEHICLES: [
+                asdict_vehicle(v) for v in vehicles if v.vehicle_id != msg["vehicle_id"]
+            ]
+        },
+    )
     connection.send_result(msg["id"], {})
 
 

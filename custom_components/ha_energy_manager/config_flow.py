@@ -466,43 +466,13 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
     def _validate_vehicle(
         self, vehicle: VehicleConfig, editing: VehicleConfig | None
     ) -> None:
-        others = [
-            item
-            for item in self._configured_vehicles()
-            if editing is None or item.vehicle_id != editing.vehicle_id
-        ]
-        if editing is None and (
-            any(item.vehicle_id == vehicle.vehicle_id for item in others)
-            or any(
-                item.eos_resource_id == vehicle.vehicle_id
-                for item in self._configured_devices()
-            )
-        ):
-            raise ConfigurationError(
-                "Vehicle IDs must be unique and separate from device resources"
-            )
-        if vehicle.target_soc_percentage is None:
-            raise ConfigurationError("A target state of charge is required")
-        if (
-            vehicle.availability_entity_id is not None
-            and self.hass.states.get(vehicle.availability_entity_id) is None
-        ):
-            raise ConfigurationError("Vehicle availability entity has no current state")
-        if vehicle.soc_entity_id is not None:
-            soc_state = self.hass.states.get(vehicle.soc_entity_id)
-            if soc_state is None:
-                raise ConfigurationError("Vehicle SoC entity has no current state")
-            if soc_state.attributes.get("unit_of_measurement") not in (None, "%"):
-                raise ConfigurationError("Vehicle SoC entity must report percent")
-            if any(item.soc_entity_id == vehicle.soc_entity_id for item in others):
-                raise ConfigurationError("Each vehicle needs its own SoC entity")
-        departure = vehicle.departure_datetime
-        if (
-            departure is not None
-            and (editing is None or departure != editing.departure_datetime)
-            and departure <= dt_util.utcnow()
-        ):
-            raise DepartureInPastError("Departure time is in the past")
+        validate_vehicle(
+            self.hass,
+            vehicle,
+            editing,
+            self._configured_vehicles(),
+            self._configured_devices(),
+        )
 
     def _vehicle_form_values(self, vehicle: VehicleConfig) -> dict[str, object]:
         def local(value: datetime | None) -> str | None:
@@ -702,105 +672,148 @@ class HAEnergyManagerOptionsFlow(OptionsFlowWithReload):
         ]
 
     def _validate_control_entity(self, parsed: DeviceConfig) -> None:
-        if not parsed.enabled:
-            return
+        validate_control_entity(self.hass, parsed)
+
+
+def validate_control_entity(hass: HomeAssistant, parsed: DeviceConfig) -> None:
+    """Verify that a device's selected HA entities can really be controlled."""
+    if not parsed.enabled:
+        return
+    if parsed.manual_override_entity_id:
+        override_domain = parsed.manual_override_entity_id.split(".", 1)[0]
+        if override_domain not in {"switch", "input_boolean"}:
+            raise ConfigurationError(
+                "Manual override must be a switch or input_boolean entity"
+            )
+        if hass.states.get(parsed.manual_override_entity_id) is None:
+            raise ConfigurationError("Manual override entity is unavailable")
+    if parsed.fronius:
+        parsed.fronius.validate_inputs(hass, parsed.soc_entity_id)
+        for target in parsed.fronius.targets.values():
+            parsed.fronius.validate_target(hass, target, 1)
+        return
+    entity_id = parsed.control_entity_id
+    if entity_id is None:
         if parsed.manual_override_entity_id:
-            override_domain = parsed.manual_override_entity_id.split(".", 1)[0]
-            if override_domain not in {"switch", "input_boolean"}:
-                raise ConfigurationError(
-                    "Manual override must be a switch or input_boolean entity"
-                )
-            if self.hass.states.get(parsed.manual_override_entity_id) is None:
-                raise ConfigurationError("Manual override entity is unavailable")
-        if parsed.fronius:
-            parsed.fronius.validate_inputs(self.hass, parsed.soc_entity_id)
-            for target in parsed.fronius.targets.values():
-                parsed.fronius.validate_target(self.hass, target, 1)
-            return
-        entity_id = parsed.control_entity_id
-        if entity_id is None:
-            if parsed.manual_override_entity_id:
-                raise ConfigurationError(
-                    "Monitor-only devices cannot have a manual override control"
-                )
-            return
-        entity_domain = entity_id.split(".", 1)[0]
-        expected_domains = {
-            "select_mode": {"select"},
-            "number_factor": {"number", "input_number"},
-            "switch_factor": {"switch", "input_boolean"},
-            "dlm_current": {"number"},
-        }
-        if entity_domain not in expected_domains[parsed.control_type.value]:
-            raise ConfigurationError("Control type does not match the selected entity")
-        registry = er.async_get(self.hass)
-        registry_entry = registry.entities.get(entity_id)
-        if registry_entry is None:
             raise ConfigurationError(
-                "Control entity is not registered in Home Assistant"
+                "Monitor-only devices cannot have a manual override control"
             )
-        entity_state = self.hass.states.get(entity_id)
-        if entity_state is None:
+        return
+    entity_domain = entity_id.split(".", 1)[0]
+    expected_domains = {
+        "select_mode": {"select"},
+        "number_factor": {"number", "input_number"},
+        "switch_factor": {"switch", "input_boolean"},
+        "dlm_current": {"number"},
+    }
+    if entity_domain not in expected_domains[parsed.control_type.value]:
+        raise ConfigurationError("Control type does not match the selected entity")
+    registry = er.async_get(hass)
+    registry_entry = registry.entities.get(entity_id)
+    if registry_entry is None:
+        raise ConfigurationError("Control entity is not registered in Home Assistant")
+    entity_state = hass.states.get(entity_id)
+    if entity_state is None:
+        raise ConfigurationError("Control entity has no current Home Assistant state")
+    if parsed.control_type.value == "dlm_current":
+        if (
+            parsed.dlm_health_entity_id is None
+            or parsed.dlm_granted_current_entity_id is None
+            or parsed.actual_power_entity_id is None
+        ):
+            raise ConfigurationError("DLM feedback mapping is incomplete")
+        if registry_entry.platform != "dynamic_load_management":
             raise ConfigurationError(
-                "Control entity has no current Home Assistant state"
+                "DLM current must target a Dynamic Load Management number entity"
             )
-        if parsed.control_type.value == "dlm_current":
-            if (
-                parsed.dlm_health_entity_id is None
-                or parsed.dlm_granted_current_entity_id is None
-                or parsed.actual_power_entity_id is None
-            ):
-                raise ConfigurationError("DLM feedback mapping is incomplete")
-            if registry_entry.platform != "dynamic_load_management":
-                raise ConfigurationError(
-                    "DLM current must target a Dynamic Load Management number entity"
-                )
-            if (
-                entity_state.attributes.get("unit_of_measurement") != "A"
-                or entity_state.attributes.get("max") is None
-            ):
-                raise ConfigurationError(
-                    "DLM entity must expose a verified current range in amperes"
-                )
-            if parsed.control_max > float(entity_state.attributes["max"]):
-                raise ConfigurationError(
-                    "Configured DLM current exceeds its requested-current maximum"
-                )
-            health = self.hass.states.get(parsed.dlm_health_entity_id)
-            grant = self.hass.states.get(parsed.dlm_granted_current_entity_id)
-            power = self.hass.states.get(parsed.actual_power_entity_id)
-            if health is None or grant is None or power is None:
-                raise ConfigurationError("DLM feedback entities must have a state")
-            if grant.attributes.get("unit_of_measurement") != "A":
-                raise ConfigurationError(
-                    "DLM granted-current feedback must report amperes"
-                )
-            if power.attributes.get("unit_of_measurement") not in ("W", "kW"):
-                raise ConfigurationError(
-                    "Measured wallbox power must report watts or kilowatts"
-                )
-        if parsed.control_type.value in ("number_factor", "dlm_current"):
-            maximum = entity_state.attributes.get("max")
-            minimum = entity_state.attributes.get("min")
-            if maximum is not None and parsed.control_max > float(maximum):
-                raise ConfigurationError(
-                    "Configured maximum is above the selected entity's maximum"
-                )
-            if minimum is not None and parsed.control_min < float(minimum):
-                raise ConfigurationError(
-                    "Configured minimum is below the selected entity's minimum"
-                )
-            step = entity_state.attributes.get("step")
-            if step is not None and parsed.control_step < float(step):
-                raise ConfigurationError(
-                    "Configured control step is smaller than the entity's step"
-                )
-        if parsed.control_type.value == "select_mode":
-            options = entity_state.attributes.get("options", [])
-            if any(target not in options for target in parsed.operation_modes.values()):
-                raise ConfigurationError(
-                    "Mapped select options must exist on the selected entity"
-                )
+        if (
+            entity_state.attributes.get("unit_of_measurement") != "A"
+            or entity_state.attributes.get("max") is None
+        ):
+            raise ConfigurationError(
+                "DLM entity must expose a verified current range in amperes"
+            )
+        if parsed.control_max > float(entity_state.attributes["max"]):
+            raise ConfigurationError(
+                "Configured DLM current exceeds its requested-current maximum"
+            )
+        health = hass.states.get(parsed.dlm_health_entity_id)
+        grant = hass.states.get(parsed.dlm_granted_current_entity_id)
+        power = hass.states.get(parsed.actual_power_entity_id)
+        if health is None or grant is None or power is None:
+            raise ConfigurationError("DLM feedback entities must have a state")
+        if grant.attributes.get("unit_of_measurement") != "A":
+            raise ConfigurationError("DLM granted-current feedback must report amperes")
+        if power.attributes.get("unit_of_measurement") not in ("W", "kW"):
+            raise ConfigurationError(
+                "Measured wallbox power must report watts or kilowatts"
+            )
+    if parsed.control_type.value in ("number_factor", "dlm_current"):
+        maximum = entity_state.attributes.get("max")
+        minimum = entity_state.attributes.get("min")
+        if maximum is not None and parsed.control_max > float(maximum):
+            raise ConfigurationError(
+                "Configured maximum is above the selected entity's maximum"
+            )
+        if minimum is not None and parsed.control_min < float(minimum):
+            raise ConfigurationError(
+                "Configured minimum is below the selected entity's minimum"
+            )
+        step = entity_state.attributes.get("step")
+        if step is not None and parsed.control_step < float(step):
+            raise ConfigurationError(
+                "Configured control step is smaller than the entity's step"
+            )
+    if parsed.control_type.value == "select_mode":
+        options = entity_state.attributes.get("options", [])
+        if any(target not in options for target in parsed.operation_modes.values()):
+            raise ConfigurationError(
+                "Mapped select options must exist on the selected entity"
+            )
+
+
+def validate_vehicle(
+    hass: HomeAssistant,
+    vehicle: VehicleConfig,
+    editing: VehicleConfig | None,
+    vehicles: list[VehicleConfig],
+    devices: list[DeviceConfig],
+) -> None:
+    """Verify a vehicle against its entities and the other configured vehicles."""
+    others = [
+        item
+        for item in vehicles
+        if editing is None or item.vehicle_id != editing.vehicle_id
+    ]
+    if editing is None and (
+        any(item.vehicle_id == vehicle.vehicle_id for item in others)
+        or any(item.eos_resource_id == vehicle.vehicle_id for item in devices)
+    ):
+        raise ConfigurationError(
+            "Vehicle IDs must be unique and separate from device resources"
+        )
+    if vehicle.target_soc_percentage is None:
+        raise ConfigurationError("A target state of charge is required")
+    if (
+        vehicle.availability_entity_id is not None
+        and hass.states.get(vehicle.availability_entity_id) is None
+    ):
+        raise ConfigurationError("Vehicle availability entity has no current state")
+    if vehicle.soc_entity_id is not None:
+        soc_state = hass.states.get(vehicle.soc_entity_id)
+        if soc_state is None:
+            raise ConfigurationError("Vehicle SoC entity has no current state")
+        if soc_state.attributes.get("unit_of_measurement") not in (None, "%"):
+            raise ConfigurationError("Vehicle SoC entity must report percent")
+        if any(item.soc_entity_id == vehicle.soc_entity_id for item in others):
+            raise ConfigurationError("Each vehicle needs its own SoC entity")
+    departure = vehicle.departure_datetime
+    if (
+        departure is not None
+        and (editing is None or departure != editing.departure_datetime)
+        and departure <= dt_util.utcnow()
+    ):
+        raise DepartureInPastError("Departure time is in the past")
 
 
 def _device_picker(devices: list[DeviceConfig]) -> probatio.Schema:
