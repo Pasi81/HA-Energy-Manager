@@ -52,7 +52,7 @@ def build_status(
                 "name": device.name,
                 "enabled": device.enabled,
                 "healthy": _is_on(hass, device.dlm_health_entity_id),
-                "power_w": _number(hass, device.actual_power_entity_id),
+                "power_w": _power_w(hass, device.actual_power_entity_id),
                 "granted_current_a": _number(
                     hass, device.dlm_granted_current_entity_id
                 ),
@@ -67,7 +67,7 @@ def build_status(
             "name": device.name,
             "enabled": device.enabled,
             "soc_percentage": _number(hass, device.soc_entity_id),
-            "power_w": _number(
+            "power_w": _power_w(
                 hass,
                 device.fronius.power_entity_id
                 if device.fronius
@@ -111,7 +111,7 @@ def build_status(
         "pv": {
             "power_entity_id": pv_power,
             "forecast_entity_id": pv_forecast,
-            "power_w": _number(hass, pv_power),
+            "power_w": _power_w(hass, pv_power),
             "forecast": _number(hass, pv_forecast),
             "forecast_unit": (
                 forecast_state.attributes.get("unit_of_measurement")
@@ -189,6 +189,20 @@ def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
         return float(state.state)
     except (TypeError, ValueError):
         return None
+
+
+def _power_w(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None:
+        return None
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None
+    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+    if unit in ("kw", "kilowatt", "kilowatts"):
+        return value * 1000
+    return value
 
 
 def _is_on(hass: HomeAssistant, entity_id: str | None) -> bool | None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5
+
+- Formatted overview power values consistently in kW.
+- Limited overview plan factors to at most two decimal places.
+- Normalized kW sensor readings before status output.
+
 ## 0.4.4
 
 - Corrected HAEM wallbox/DLM integration setup and Config-Entry versioning.

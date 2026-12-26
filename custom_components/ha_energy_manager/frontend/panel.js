@@ -228,9 +228,30 @@ class HaEnergyManagerPanel extends HTMLElement {
   }
 
   _fmt(value, unit, digits = 0) {
-    return value === null || value === undefined
-      ? "–"
-      : `${Number(value).toFixed(digits)} ${unit}`.trim();
+    if (value === null || value === undefined) return "–";
+    const formatted = Number(value).toLocaleString(this._hass?.language, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    return `${formatted} ${unit}`.trim();
+  }
+
+  _fmtKw(value) {
+    if (value === null || value === undefined) return "–";
+    const kw = Number(value) / 1000;
+    const formatted = kw.toLocaleString(this._hass?.language, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return `${formatted} kW`;
+  }
+
+  _fmtFactor(value) {
+    if (value === null || value === undefined) return "–";
+    return Number(value).toLocaleString(this._hass?.language, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    });
   }
 
   _localInput(value) {
@@ -246,7 +267,7 @@ class HaEnergyManagerPanel extends HTMLElement {
     return `<table><thead><tr><th>${t.time}</th><th>${t.mode}</th><th>${t.factor}</th></tr></thead><tbody>${rows
       .map(
         (row) =>
-          `<tr class="${row.active ? "active" : ""}"><td>${esc(this._fmtTime(row.time))}</td><td>${esc(row.mode ?? "–")}${row.active ? ` <span class="chip">${t.active}</span>` : ""}</td><td>${row.factor ?? "–"}</td></tr>`,
+          `<tr class="${row.active ? "active" : ""}"><td>${esc(this._fmtTime(row.time))}</td><td>${esc(row.mode ?? "–")}${row.active ? ` <span class="chip">${t.active}</span>` : ""}</td><td>${this._fmtFactor(row.factor)}</td></tr>`,
       )
       .join("")}</tbody></table>`;
   }
@@ -279,7 +300,7 @@ class HaEnergyManagerPanel extends HTMLElement {
           .map(
             (box) => `<div class="card"><h3>${esc(box.name)}
               <span class="chip ${box.healthy ? "ok" : ""}">${box.healthy === null ? "–" : box.healthy ? t.healthy : t.unhealthy}</span></h3>
-              <div class="kv"><span>${t.power}</span><b>${this._fmt(box.power_w, "W")}</b></div>
+              <div class="kv"><span>${t.power}</span><b>${this._fmtKw(box.power_w)}</b></div>
               <div class="kv"><span>${t.current}</span><b>${this._fmt(box.granted_current_a, "A", 1)}</b></div>
               ${this._vehicleCard(box.vehicle)}
               <h4>${t.plan}</h4>${this._planTable(box.plan)}</div>`,
@@ -296,7 +317,7 @@ class HaEnergyManagerPanel extends HTMLElement {
           .map(
             (battery) => `<div class="card"><h3>${esc(battery.name)}</h3>
               <div class="kv"><span>${t.soc}</span><b>${this._fmt(battery.soc_percentage, "%")}</b></div>
-              <div class="kv"><span>${t.power}</span><b>${this._fmt(battery.power_w, "W")}</b></div>
+              <div class="kv"><span>${t.power}</span><b>${this._fmtKw(battery.power_w)}</b></div>
               <div class="kv"><span>${t.reserve}</span><b>${this._fmt(battery.minimum_reserve_soc, "%")}</b></div>
               <h4>${t.plan}</h4>${this._planTable(battery.plan)}</div>`,
           )
@@ -319,7 +340,7 @@ class HaEnergyManagerPanel extends HTMLElement {
           <div class="kv"><span>${t.lastError}</span><b>${esc(run.last_error ?? "–")}</b></div>
         </div>
         <div class="card"><h3>${t.pv}</h3>
-          <div class="kv"><span>${t.pvPower}</span><b>${this._fmt(entry.pv.power_w, "W")}</b></div>
+          <div class="kv"><span>${t.pvPower}</span><b>${this._fmtKw(entry.pv.power_w)}</b></div>
           <div class="kv"><span>${t.pvForecast}</span><b>${this._fmt(entry.pv.forecast, entry.pv.forecast_unit ?? "", 1)}</b></div>
         </div>
       </div>

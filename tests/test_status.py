@@ -8,13 +8,19 @@ from custom_components.ha_energy_manager.status import build_status
 
 
 class _States:
-    def __init__(self, values: dict[str, str]) -> None:
+    def __init__(
+        self, values: dict[str, str], attributes: dict[str, dict] | None = None
+    ) -> None:
         self.values = values
+        self.attributes = attributes or {}
 
     def get(self, entity_id: str):
         if entity_id not in self.values:
             return None
-        return SimpleNamespace(state=self.values[entity_id], attributes={})
+        return SimpleNamespace(
+            state=self.values[entity_id],
+            attributes=self.attributes.get(entity_id, {}),
+        )
 
 
 def test_wallbox_status_includes_vehicle_and_active_plan_row() -> None:
@@ -88,3 +94,47 @@ def test_wallbox_status_includes_vehicle_and_active_plan_row() -> None:
     assert [row["active"] for row in box["vehicle"]["plan"]] == [True, False]
     assert status["unassigned_vehicles"] == []
     assert status["eos"]["plan_id"] == "plan-1"
+
+
+def test_status_normalizes_kilowatt_power_to_watts() -> None:
+    plan = EOSPlan.from_payload(
+        {
+            "id": "plan-1",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "instructions": [],
+        }
+    )
+    entry = SimpleNamespace(
+        entry_id="e1",
+        title="EOS",
+        options={
+            "devices": [
+                {
+                    "device_id": "wb",
+                    "name": "Garage",
+                    "device_type": "wallbox",
+                    "eos_resource_id": "wb-res",
+                    "control_type": "monitor_only",
+                    "actual_power_entity_id": "sensor.wb_power",
+                }
+            ],
+            "vehicles": [],
+        },
+    )
+    coordinator = SimpleNamespace(
+        data=plan,
+        last_update_success=True,
+        execution_status="idle",
+        execution_last_action=None,
+        execution_error=None,
+    )
+    hass = SimpleNamespace(
+        states=_States(
+            {"sensor.wb_power": "1.452"},
+            {"sensor.wb_power": {"unit_of_measurement": "kW"}},
+        )
+    )
+
+    status = build_status(hass, entry, coordinator)
+
+    assert status["wallboxes"][0]["power_w"] == 1452
