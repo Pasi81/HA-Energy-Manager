@@ -71,10 +71,16 @@ test("moving a vehicle unassigns its previous wallbox and displaced vehicle", as
 
 test("a rejected change leaves the assignments unchanged", async () => {
   const { panel, entry, select } = setup(async () => {
-    throw { code: "request_active" };
+    throw { code: "reset_failed" };
   });
   await panel._assignVehicle(select);
   assert.equal(entry.wallboxes[0].vehicle.vehicle_id, "car");
   assert.equal(entry.wallboxes[1].vehicle.vehicle_id, "other");
-  assert.match(panel._error, /0 A/);
+  assert.match(panel._error, /nicht gewechselt/);
+});
+
+test("unset maximum is displayed as 100 percent", () => {
+  const { panel, entry } = setup();
+  entry.wallboxes[0].vehicle.max_soc_percentage = null;
+  assert.match(panel._renderEntry(entry), /name="max_soc_percentage" type="range"[^>]*value="100"/);
 });

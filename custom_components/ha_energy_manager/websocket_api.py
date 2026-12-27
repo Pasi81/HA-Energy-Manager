@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from math import isfinite
 from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -42,6 +46,7 @@ from .const import (
 from .devices.models import ConfigurationError, ControlType, DeviceConfig, DeviceType
 from .eos.client import EOSAPIError, EOSClient, EOSConfigConflict, EOSConnectionError
 from .eos.models import InvalidEOSResponse
+from .planning.executor import PlanExecutor
 from .status import build_status
 from .vehicles.eos_sync import async_sync_vehicle_goals
 from .vehicles.models import VehicleConfig
@@ -342,14 +347,43 @@ def _configured_vehicles(entry: ConfigEntry) -> list[VehicleConfig]:
     }
 )
 @websocket_api.require_admin
-@callback
-def ws_assign_wallbox_vehicle(
+@websocket_api.async_response
+async def ws_assign_wallbox_vehicle(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
 ) -> None:
-    """Assign one vehicle atomically, without retaining live charging requests."""
+    """Reset affected DLM requests and update the live assignment."""
     entry = _entry(hass, connection, msg)
     if entry is None:
         return
+    executor = entry.runtime_data.executor
+    if executor is None:
+        connection.send_error(msg["id"], "not_ready", "Energy Manager is not ready")
+        return
+    async with executor.assignment_lock:
+        await _async_assign_wallbox_vehicle(hass, connection, msg, entry, executor)
+
+
+async def _async_assign_wallbox_vehicle(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict,
+    entry: ConfigEntry,
+    executor: PlanExecutor,
+) -> None:
+    current_entry = _entry(hass, connection, msg)
+    if current_entry is None:
+        return
+    if current_entry is not entry:
+        connection.send_error(
+            msg["id"], "assignment_changed", "Energy Manager entry changed"
+        )
+        return
+    if entry.runtime_data.executor is not executor:
+        connection.send_error(
+            msg["id"], "assignment_changed", "Energy Manager is reloading"
+        )
+        return
+    original_options = dict(entry.options)
     devices = _configured_devices(entry)
     vehicles = _configured_vehicles(entry)
     box = next((d for d in devices if d.device_id == msg["device_id"]), None)
@@ -379,46 +413,37 @@ def ws_assign_wallbox_vehicle(
         connection.send_result(msg["id"], {})
         return
 
-    executor = entry.runtime_data.executor
-    if entry.options.get(CONF_EXECUTION_ENABLED) is True or (
-        executor is not None and executor.execution_enabled
-    ):
-        connection.send_error(
-            msg["id"],
-            "execution_enabled",
-            "Disable Energy Manager execution before changing the assignment",
-        )
-        return
     affected = {box.device_id}
     if selected and selected.charger_device_id:
         affected.add(selected.charger_device_id)
-    for device in devices:
-        if device.device_id not in affected:
-            continue
-        if device.control_entity_id is None:
-            if not device.enabled:
-                continue
-            connection.send_error(
-                msg["id"], "request_unavailable", "DLM current request is unavailable"
-            )
-            return
-        state = hass.states.get(device.control_entity_id)
-        try:
-            stopped = (
-                state is not None
-                and state.attributes.get("unit_of_measurement") == "A"
-                and float(state.state) == 0
-            )
-        except (TypeError, ValueError):
-            stopped = False
-        if not stopped:
-            connection.send_error(
-                msg["id"],
-                "request_active",
-                f"Set the DLM current request for {device.name} to 0 A first",
-            )
-            return
-
+    boxes = [device for device in devices if device.device_id in affected]
+    try:
+        await executor.async_wait_for_readback(
+            {device.control_entity_id for device in boxes if device.control_entity_id}
+        )
+        for device in boxes:
+            await _async_reset_dlm_request(hass, device)
+        for device in boxes:
+            if device.control_entity_id and not _request_is_zero(
+                hass, device.control_entity_id
+            ):
+                raise ConfigurationError(f"{device.name}: DLM request changed again")
+    except (ConfigurationError, HomeAssistantError, TimeoutError) as err:
+        connection.send_error(
+            msg["id"], "reset_failed",
+            f"Assignment unchanged; DLM request reset failed: {err}",
+        )
+        return
+    if (
+        entry.state is not ConfigEntryState.LOADED
+        or entry.runtime_data.executor is not executor
+        or dict(entry.options) != original_options
+    ):
+        connection.send_error(
+            msg["id"], "assignment_changed",
+            "Configuration changed during reset; assignment was not saved",
+        )
+        return
     assigned = []
     for vehicle in vehicles:
         data = asdict_vehicle(vehicle)
@@ -427,8 +452,60 @@ def ws_assign_wallbox_vehicle(
         elif vehicle.charger_device_id == box.device_id:
             data["charger_device_id"] = None
         assigned.append(data)
-    _save_options(hass, entry, {CONF_VEHICLES: assigned})
+    new_vehicles = tuple(VehicleConfig.from_mapping(item) for item in assigned)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_VEHICLES: assigned}
+    )
+    affected_resources = {device.eos_resource_id for device in boxes}
+    affected_resources.update(v.vehicle_id for v in (current, selected) if v)
+    executor.async_update_vehicle_assignments(new_vehicles, affected_resources)
     connection.send_result(msg["id"], {})
+
+
+async def _async_reset_dlm_request(hass: HomeAssistant, device: DeviceConfig) -> None:
+    """Reset only the registered DLM request, not the physical wallbox."""
+    entity_id = device.control_entity_id
+    if entity_id is None:
+        if not device.enabled:
+            return
+        raise ConfigurationError(f"{device.name}: DLM request is not configured")
+    registry_entry = er.async_get(hass).entities.get(entity_id)
+    state = hass.states.get(entity_id)
+    if (
+        not entity_id.startswith("number.")
+        or registry_entry is None
+        or registry_entry.platform != "dynamic_load_management"
+        or state is None
+        or state.attributes.get("unit_of_measurement") != "A"
+    ):
+        raise ConfigurationError(f"{device.name}: DLM request is unavailable")
+    try:
+        current = float(state.state)
+        minimum = float(state.attributes["min"])
+    except (KeyError, TypeError, ValueError) as err:
+        raise ConfigurationError(f"{device.name}: DLM request is invalid") from err
+    if not isfinite(current) or not isfinite(minimum) or current < 0 or minimum > 0:
+        raise ConfigurationError(f"{device.name}: DLM request is invalid")
+    if current != 0:
+        async with asyncio.timeout(10):
+            await hass.services.async_call(
+                "number", "set_value", {"entity_id": entity_id, "value": 0},
+                blocking=True,
+            )
+    if not _request_is_zero(hass, entity_id):
+        raise ConfigurationError(f"{device.name}: reset was not confirmed")
+
+
+def _request_is_zero(hass: HomeAssistant, entity_id: str) -> bool:
+    state = hass.states.get(entity_id)
+    try:
+        return (
+            state is not None
+            and state.attributes.get("unit_of_measurement") == "A"
+            and float(state.state) == 0
+        )
+    except (TypeError, ValueError):
+        return False
 
 
 @websocket_api.websocket_command(

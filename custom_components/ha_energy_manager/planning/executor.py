@@ -86,6 +86,7 @@ class PlanExecutor:
         self.last_action: str | None = None
         self.last_error: str | None = None
         self._processed: set[str] = set()
+        self._assignment_cutoffs: dict[str, datetime] = {}
         self._pending_entities: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
@@ -97,6 +98,28 @@ class PlanExecutor:
             self.hass, self._handle_tick, EXECUTOR_INTERVAL
         )
         self._schedule(self.async_process_plan())
+
+    @property
+    def assignment_lock(self) -> asyncio.Lock:
+        """Serialize assignment changes with plan execution."""
+        return self._lock
+
+    async def async_wait_for_readback(self, entity_ids: set[str]) -> None:
+        """Wait for earlier commands before resetting affected requests."""
+        async with asyncio.timeout(_READBACK_TIMEOUT_SECONDS + 1):
+            while self._pending_entities.intersection(entity_ids):
+                await asyncio.sleep(0.1)
+
+    @callback
+    def async_update_vehicle_assignments(
+        self, vehicles: tuple[VehicleConfig, ...], affected_resources: set[str]
+    ) -> None:
+        """Do not replay already-due actions on a changed vehicle assignment."""
+        now = dt_util.utcnow()
+        self._assignment_cutoffs.update(
+            {resource_id: now for resource_id in affected_resources}
+        )
+        self.vehicles = {vehicle.vehicle_id: vehicle for vehicle in vehicles}
 
     async def async_stop(self) -> None:
         """Stop the timer and outstanding read-back checks."""
@@ -156,6 +179,10 @@ class PlanExecutor:
                 if key in self._processed:
                     continue
                 if instruction.execution_time <= self.started_at:
+                    self._processed.add(key)
+                    continue
+                cutoff = self._assignment_cutoffs.get(instruction.resource_id)
+                if cutoff is not None and instruction.execution_time <= cutoff:
                     self._processed.add(key)
                     continue
                 if instruction.execution_time > current_time:

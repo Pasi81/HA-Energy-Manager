@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.9
+
+- Allow vehicle reassignment directly while execution is active, resetting affected DLM requests automatically.
+- Place the vehicle dropdown at the vehicle name and correct unset maximum SoC display.
+
 ## 0.4.8
 
 - Added an administrator vehicle-assignment dropdown to each DLM wallbox.

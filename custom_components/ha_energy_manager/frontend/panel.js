@@ -22,9 +22,7 @@ const TEXT = {
     noVehicleOption: "Kein Fahrzeug",
     vehicle: "Fahrzeug",
     assignedTo: "zugeordnet: ",
-    assignSafety: "Zum Wechseln Ausführung deaktivieren und DLM-Ladewünsche der betroffenen Wallboxen auf 0 A setzen.",
-    assignExecution: "Bitte zuerst die Energy-Manager-Ausführung deaktivieren.",
-    assignRequest: "Bitte zuerst die DLM-Ladewünsche der betroffenen Wallboxen auf 0 A setzen.",
+    assignResetFailed: "Fahrzeug nicht gewechselt: DLM-Ladewunsch konnte nicht zurückgesetzt werden. Betroffene Ladevorgänge können bereits pausiert sein.",
     assignChanged: "Die Zuordnung wurde geändert. Bitte aktualisieren und erneut versuchen.",
     otherVehicles: "Nicht zugeordnete Fahrzeuge",
     plugged: "Angesteckt",
@@ -84,9 +82,7 @@ const TEXT = {
     noVehicleOption: "No vehicle",
     vehicle: "Vehicle",
     assignedTo: "assigned to: ",
-    assignSafety: "To change an assignment, disable execution and set the affected DLM current requests to 0 A.",
-    assignExecution: "Disable Energy Manager execution first.",
-    assignRequest: "Set the affected DLM current requests to 0 A first.",
+    assignResetFailed: "Vehicle not changed: could not reset the DLM request. Affected charging sessions may already be paused.",
     assignChanged: "The assignment changed. Refresh and try again.",
     otherVehicles: "Unassigned vehicles",
     plugged: "Plugged in",
@@ -182,6 +178,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       ) {
         const output = slider.parentElement.querySelector("output");
         if (output) output.textContent = `${slider.value} %`;
+        slider.dataset.unset = "false";
       }
     });
   }
@@ -257,9 +254,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       this._error = null;
     } catch (err) {
       const messages = {
-        execution_enabled: this._t.assignExecution,
-        request_active: this._t.assignRequest,
-        request_unavailable: this._t.assignRequest,
+        reset_failed: this._t.assignResetFailed,
         assignment_changed: this._t.assignChanged,
       };
       this._error = messages[err.code] || err.message || String(err);
@@ -287,8 +282,12 @@ class HaEnergyManagerPanel extends HTMLElement {
     try {
       if (button.dataset.action === "vehicle") {
         const card = button.closest("[data-vehicle]");
-        const field = (name) => card.querySelector(`[name="${name}"]`).value;
-        const number = (name) => (field(name) === "" ? null : Number(field(name)));
+        const element = (name) => card.querySelector(`[name="${name}"]`);
+        const field = (name) => element(name).value;
+        const number = (name) =>
+          field(name) === "" || element(name).dataset.unset === "true"
+            ? null
+            : Number(field(name));
         const departure = field("departure_datetime");
         await this._hass.callWS({
           type: "ha_energy_manager/update_vehicle",
@@ -496,22 +495,22 @@ class HaEnergyManagerPanel extends HTMLElement {
       .join("")}</tbody></table>`;
   }
 
-  _vehicleCard(vehicle) {
+  _vehicleCard(vehicle, assignment = "") {
     const t = this._t;
-    if (!vehicle) return `<p class="muted">${t.noVehicle}</p>`;
+    if (!vehicle) return assignment || `<p class="muted">${t.noVehicle}</p>`;
     const target = Number.isFinite(Number(vehicle.target_soc_percentage))
       ? Number(vehicle.target_soc_percentage)
       : 0;
-    const maximum = Number.isFinite(Number(vehicle.max_soc_percentage))
+    const maximum = vehicle.max_soc_percentage != null && Number.isFinite(Number(vehicle.max_soc_percentage))
       ? Number(vehicle.max_soc_percentage)
       : 100;
     return `<div class="vehicle" data-vehicle="${esc(vehicle.vehicle_id)}">
-      <h4>${esc(vehicle.name)}
+      <h4>${assignment || esc(vehicle.name)}
         <span class="chip ${vehicle.connected ? "ok" : ""}">${vehicle.connected === null ? "–" : vehicle.connected ? t.plugged : t.unplugged}</span></h4>
       <div class="kv"><span>${t.soc}</span><b>${this._fmt(vehicle.soc_percentage, "%")}</b></div>
       <div class="form">
         <label>${t.target}<div class="slider-row"><input name="target_soc_percentage" type="range" min="0" max="100" step="1" value="${target}"><output>${target} %</output></div></label>
-        <label>${t.max}<div class="slider-row"><input name="max_soc_percentage" type="range" min="0" max="100" step="1" value="${maximum}"><output>${maximum} %</output></div></label>
+        <label>${t.max}<div class="slider-row"><input name="max_soc_percentage" type="range" min="0" max="100" step="1" value="${maximum}" data-unset="${vehicle.max_soc_percentage == null}"><output>${maximum} %</output></div></label>
         <label>${t.departure}<input name="departure_datetime" type="datetime-local" value="${this._localInput(vehicle.departure_datetime)}"></label>
         <button data-action="vehicle">${t.save}</button>
       </div>
@@ -531,12 +530,9 @@ class HaEnergyManagerPanel extends HTMLElement {
     ];
     const wallboxes = entry.wallboxes.length
       ? entry.wallboxes
-          .map(
-            (box) => `<div class="card"><h3>${esc(box.name)}
-              <span class="chip ${box.healthy ? "ok" : ""}">${box.healthy === null ? "–" : box.healthy ? t.healthy : t.unhealthy}</span></h3>
-              <div class="kv"><span>${t.power}</span><b>${this._fmtKw(box.power_w)}</b></div>
-              <div class="kv"><span>${t.current}</span><b>${this._fmt(box.granted_current_a, "A", 1)}</b></div>
-              ${box.vehicle_assignment_supported ? `<label class="assignment">${t.vehicle}
+          .map((box) => {
+            const assignment = box.vehicle_assignment_supported ? `<label class="assignment">
+                <span class="visually-hidden">${t.vehicle}</span>
                 <select data-assign-vehicle="${esc(box.device_id)}" ${this._hass.user?.is_admin ? "" : "disabled"}>
                   <option value="">${t.noVehicleOption}</option>
                   ${vehicles.map((vehicle) => {
@@ -545,11 +541,14 @@ class HaEnergyManagerPanel extends HTMLElement {
                     return `<option value="${esc(vehicle.vehicle_id)}" ${box.vehicle?.vehicle_id === vehicle.vehicle_id ? "selected" : ""}>${esc(vehicle.name + suffix)}</option>`;
                   }).join("")}
                 </select>
-                <span class="muted">${t.assignSafety}</span>
-              </label>` : ""}
-              ${this._vehicleCard(box.vehicle)}
-              <h4>${t.plan}</h4>${this._planTable(box.plan)}</div>`,
-          )
+              </label>` : "";
+            return `<div class="card"><h3>${esc(box.name)}
+              <span class="chip ${box.healthy ? "ok" : ""}">${box.healthy === null ? "–" : box.healthy ? t.healthy : t.unhealthy}</span></h3>
+              <div class="kv"><span>${t.power}</span><b>${this._fmtKw(box.power_w)}</b></div>
+              <div class="kv"><span>${t.current}</span><b>${this._fmt(box.granted_current_a, "A", 1)}</b></div>
+              ${this._vehicleCard(box.vehicle, assignment)}
+              <h4>${t.plan}</h4>${this._planTable(box.plan)}</div>`;
+          })
           .join("")
       : `<p class="muted">${t.noWallboxes}</p>`;
     const unassigned = entry.unassigned_vehicles.length
@@ -636,7 +635,8 @@ class HaEnergyManagerPanel extends HTMLElement {
       tr.active td { font-weight: 600; }
       .form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
       label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--secondary-text-color); }
-      label.assignment { margin-top: 12px; }
+      label.assignment select { max-width: 100%; }
+      .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-size: 14px; }
       input:not([type=checkbox]), select, textarea { padding: 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; }
       .slider-row { display: flex; align-items: center; gap: 12px; }

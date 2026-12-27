@@ -110,11 +110,12 @@ vehicle's target and maximum SoC with sliders and departure (verified in EOS
 before saving), switch execution and dry-run, and choose the PV sensors. The
 vehicle dropdown on each DLM wallbox assigns an existing vehicle or removes its
 assignment. Selecting a vehicle assigned elsewhere moves it; the previously
-assigned vehicle becomes unassigned. Before changing an assignment, disable
-Energy Manager execution and set the DLM requested current to 0 A on every
-affected wallbox. This does not confirm that charging has physically stopped.
-The integration reloads after saving; it does not replay instructions from
-before the reload, so a new EOS plan may be required. The overview includes a
+assigned vehicle becomes unassigned. On a change, HAEM automatically resets the
+affected DLM current requests to 0 A, including in dry-run mode; this may pause
+charging and does not confirm that a physical stop occurred. If the reset fails,
+the assignment remains unchanged, although some requests may already be reset.
+Past plan instructions are not replayed for the new assignment; later plan
+instructions use the updated mapping. The overview includes a
 responsive 24-hour bar chart for consumption and PV yield
 when an hourly EOS forecast sensor exposes `prediction.data` and `valid_until`
 attributes; stale or incomplete forecasts are identified instead of graphed.

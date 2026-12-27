@@ -157,6 +157,58 @@ def test_vehicle_resource_resolves_to_its_currently_assigned_wallbox():
     assert resolved_vehicle is vehicle
 
 
+def test_assignment_change_skips_due_but_not_future_vehicle_instructions():
+    now = datetime.now(UTC)
+    plan = EOSPlan.from_payload(
+        {
+            "id": "plan-assign",
+            "generated_at": now.isoformat(),
+            "instructions": [
+                {
+                    "type": "OMBCInstruction",
+                    "resource_id": "car",
+                    "actuator_id": "wb",
+                    "execution_time": (now + timedelta(seconds=seconds)).isoformat(),
+                    "operation_mode_id": "IDLE",
+                    "operation_mode_factor": 1,
+                }
+                for seconds in (-5, 600)
+            ],
+        },
+        now=now,
+    )
+    vehicle = VehicleConfig.from_mapping(
+        {"vehicle_id": "car", "name": "Car", "charger_device_id": "new"}
+    )
+    coordinator = _Coordinator(plan)
+    executor = PlanExecutor(
+        cast(HomeAssistant, _Hass()),
+        coordinator,
+        (),
+        {"execution_enabled": True},
+        vehicles=(),
+    )
+    executor.started_at = now - timedelta(seconds=20)
+    executor.async_update_vehicle_assignments((vehicle,), {"car"})
+    cutoff = executor._assignment_cutoffs["car"]
+    assert plan.instructions[0].execution_time <= cutoff
+    assert plan.instructions[1].execution_time > cutoff
+    assert executor.vehicles["car"].charger_device_id == "new"
+
+    actions = []
+
+    async def execute(instruction):
+        actions.append(instruction)
+        return False
+
+    executor._async_execute_instruction = execute
+    asyncio.run(executor.async_process_plan(now=now + timedelta(seconds=1)))
+    assert not actions
+    assert len(executor._processed) == 1
+    asyncio.run(executor.async_process_plan(now=now + timedelta(seconds=600)))
+    assert actions == [plan.instructions[1]]
+
+
 def test_unhealthy_dlm_controller_blocks_wallbox_action():
     now = datetime.now(UTC).replace(microsecond=0)
     plan = EOSPlan.from_payload(
