@@ -106,12 +106,16 @@ The integration adds an **Energy Manager** entry to the Home Assistant sidebar.
 It shows the EOS plan and execution status, each wallbox with its assigned
 vehicle (state of charge, target, departure and plan), the home battery with its
 plan, and PV power/forecast from optional sensors. Administrators can edit a
-vehicle's target SoC, maximum SoC and departure (verified in EOS before saving),
-switch execution and dry-run, and choose the PV sensors. Saving reloads the
-integration. The gear icon next to the heading opens the settings editor in the
-panel: EOS connection, automation flags, devices (including Fronius GEN24 / BYD)
-and vehicles with wallbox assignment. It applies the same validation as the
-options flow under Devices & services, which remains available.
+vehicle's target SoC with a slider, maximum SoC and departure (verified in EOS
+before saving), switch execution and dry-run, and choose the PV sensors. The
+overview includes a responsive 24-hour bar chart for consumption and PV yield
+when an hourly EOS forecast sensor exposes `prediction.data` and `valid_until`
+attributes; stale or incomplete forecasts are identified instead of graphed.
+Saving reloads the integration. The gear icon next to the heading opens the
+settings editor in the panel: EOS connection, automation flags, devices
+(including Fronius GEN24 / BYD) and vehicles with wallbox assignment. It applies
+the same validation as the options flow under Devices & services, which remains
+available.
 
 ## Architecture and verified interfaces
 

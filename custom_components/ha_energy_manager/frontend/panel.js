@@ -37,6 +37,13 @@ const TEXT = {
     pv: "PV",
     pvPower: "PV-Leistung",
     pvForecast: "Vorhersage",
+    forecastTitle: "24h Prognose",
+    forecastLoad: "Verbrauch",
+    forecastPv: "PV-Ertrag",
+    forecastMissing: "Keine stündlichen Prognosedaten gefunden",
+    forecastStale: "Prognose nicht aktuell",
+    forecastIncomplete: "Prognose unvollständig",
+    forecastChart: "Stündliche Verbrauchs- und PV-Prognose",
     pvPowerEntity: "Sensor PV-Leistung",
     pvForecastEntity: "Sensor PV-Vorhersage",
     mode: "Modus",
@@ -86,6 +93,13 @@ const TEXT = {
     pv: "PV",
     pvPower: "PV power",
     pvForecast: "Forecast",
+    forecastTitle: "24h forecast",
+    forecastLoad: "Consumption",
+    forecastPv: "PV yield",
+    forecastMissing: "No hourly forecast data found",
+    forecastStale: "Forecast is not current",
+    forecastIncomplete: "Forecast is incomplete",
+    forecastChart: "Hourly consumption and PV forecast",
     pvPowerEntity: "PV power sensor",
     pvForecastEntity: "PV forecast sensor",
     mode: "Mode",
@@ -141,6 +155,13 @@ class HaEnergyManagerPanel extends HTMLElement {
       if (event.target.matches("[data-entry-picker]")) {
         this._entryId = event.target.value;
         this._loadConfig();
+      }
+    });
+    this.shadowRoot.addEventListener("input", (event) => {
+      const slider = event.target;
+      if (slider.matches('input[type="range"][name="target_soc_percentage"]')) {
+        const output = slider.parentElement.querySelector("output");
+        if (output) output.textContent = `${slider.value} %`;
       }
     });
   }
@@ -254,6 +275,126 @@ class HaEnergyManagerPanel extends HTMLElement {
     });
   }
 
+  _forecastData(entry) {
+    const configured = this._hass.states[entry.pv.forecast_entity_id];
+    const source =
+      configured?.attributes?.prediction?.data
+        ? configured
+        : Object.values(this._hass.states).find(
+            (state) => state.attributes?.prediction?.data,
+          );
+    if (!source) return { status: "missing", points: [] };
+
+    const generated = Date.parse(source.state);
+    const validUntil = Date.parse(source.attributes.valid_until);
+    const now = Date.now();
+    if (
+      !Number.isFinite(generated) ||
+      !Number.isFinite(validUntil) ||
+      now - generated > 900000 ||
+      validUntil <= now
+    ) {
+      return { status: "stale", points: [] };
+    }
+
+    const data = source.attributes.prediction.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { status: "incomplete", points: [] };
+    }
+    const points = Object.entries(data)
+      .filter(([timestamp, row]) => {
+        return (
+          Number.isFinite(Date.parse(timestamp)) &&
+          row?.loadforecast_energy_wh !== null &&
+          row?.loadforecast_energy_wh !== undefined &&
+          row?.pvforecast_ac_energy_wh !== null &&
+          row?.pvforecast_ac_energy_wh !== undefined &&
+          Number.isFinite(Number(row.loadforecast_energy_wh)) &&
+          Number.isFinite(Number(row.pvforecast_ac_energy_wh)) &&
+          Number(row.loadforecast_energy_wh) >= 0 &&
+          Number(row.pvforecast_ac_energy_wh) >= 0
+        );
+      })
+      .map(([timestamp, row]) => ({
+        time: Date.parse(timestamp),
+        load: Number(row.loadforecast_energy_wh) / 1000,
+        pv: Number(row.pvforecast_ac_energy_wh) / 1000,
+      }))
+      .sort((left, right) => left.time - right.time);
+    return points.length === 24
+      ? { status: "ready", points }
+      : { status: "incomplete", points: [] };
+  }
+
+  _forecastChart(points) {
+    const width = 640;
+    const height = 260;
+    const left = 42;
+    const right = 12;
+    const top = 12;
+    const bottom = 42;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const maxValue = Math.max(
+      0.5,
+      Math.ceil(Math.max(...points.flatMap((point) => [point.load, point.pv])) * 2) /
+        2,
+    );
+    const grid = Array.from({ length: 5 }, (_, index) => {
+      const value = (maxValue * index) / 4;
+      const y = top + plotHeight - (plotHeight * index) / 4;
+      return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" class="grid-line"></line>
+        <text x="${left - 6}" y="${y + 4}" text-anchor="end">${this._fmt(value, "", 1)}</text>`;
+    }).join("");
+    const groupWidth = plotWidth / points.length;
+    const barWidth = Math.min(10, groupWidth * 0.34);
+    const bars = points
+      .map((point, index) => {
+        const center = left + groupWidth * (index + 0.5);
+        const loadHeight = (point.load / maxValue) * plotHeight;
+        const pvHeight = (point.pv / maxValue) * plotHeight;
+        const label = new Date(point.time).toLocaleString(this._hass?.language);
+        const hour =
+          index % 4 === 0
+            ? `<text x="${center}" y="${height - 12}" text-anchor="middle">${esc(new Date(point.time).toLocaleTimeString(this._hass?.language, { hour: "2-digit", minute: "2-digit" }))}</text>`
+            : "";
+        return `<rect class="load-bar" x="${center - barWidth - 1}" y="${top + plotHeight - loadHeight}" width="${barWidth}" height="${loadHeight}" rx="2"><title>${esc(label)} · ${esc(this._t.forecastLoad)}: ${esc(this._fmt(point.load, "kWh", 2))}</title></rect>
+          <rect class="pv-bar" x="${center + 1}" y="${top + plotHeight - pvHeight}" width="${barWidth}" height="${pvHeight}" rx="2"><title>${esc(label)} · ${esc(this._t.forecastPv)}: ${esc(this._fmt(point.pv, "kWh", 2))}</title></rect>${hour}`;
+      })
+      .join("");
+    return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(this._t.forecastChart)}">
+      ${grid}${bars}
+    </svg>`;
+  }
+
+  _forecastCard(entry) {
+    const t = this._t;
+    const forecast = this._forecastData(entry);
+    if (forecast.status !== "ready") {
+      const message = {
+        missing: t.forecastMissing,
+        stale: t.forecastStale,
+        incomplete: t.forecastIncomplete,
+      }[forecast.status];
+      return `<div class="card"><p class="muted">${message}</p></div>`;
+    }
+    const totals = forecast.points.reduce(
+      (sum, point) => ({
+        load: sum.load + point.load,
+        pv: sum.pv + point.pv,
+      }),
+      { load: 0, pv: 0 },
+    );
+    return `<div class="card forecast">
+      <div class="forecast-summary">
+        <span>${t.forecastLoad} <b>${this._fmt(totals.load, "kWh", 1)}</b></span>
+        <span>${t.forecastPv} <b>${this._fmt(totals.pv, "kWh", 1)}</b></span>
+      </div>
+      <div class="legend"><span><i class="load-key"></i>${t.forecastLoad}</span><span><i class="pv-key"></i>${t.forecastPv}</span></div>
+      ${this._forecastChart(forecast.points)}
+    </div>`;
+  }
+
   _localInput(value) {
     if (!value) return "";
     const date = new Date(value);
@@ -275,12 +416,15 @@ class HaEnergyManagerPanel extends HTMLElement {
   _vehicleCard(vehicle) {
     const t = this._t;
     if (!vehicle) return `<p class="muted">${t.noVehicle}</p>`;
+    const target = Number.isFinite(Number(vehicle.target_soc_percentage))
+      ? Number(vehicle.target_soc_percentage)
+      : 0;
     return `<div class="vehicle" data-vehicle="${esc(vehicle.vehicle_id)}">
       <h4>${esc(vehicle.name)}
         <span class="chip ${vehicle.connected ? "ok" : ""}">${vehicle.connected === null ? "–" : vehicle.connected ? t.plugged : t.unplugged}</span></h4>
       <div class="kv"><span>${t.soc}</span><b>${this._fmt(vehicle.soc_percentage, "%")}</b></div>
       <div class="form">
-        <label>${t.target}<input name="target_soc_percentage" type="number" min="0" max="100" step="1" value="${vehicle.target_soc_percentage ?? ""}"></label>
+        <label>${t.target}<div class="slider-row"><input name="target_soc_percentage" type="range" min="0" max="100" step="1" value="${target}"><output>${target} %</output></div></label>
         <label>${t.max}<input name="max_soc_percentage" type="number" min="0" max="100" step="1" value="${vehicle.max_soc_percentage ?? ""}"></label>
         <label>${t.departure}<input name="departure_datetime" type="datetime-local" value="${this._localInput(vehicle.departure_datetime)}"></label>
         <button data-action="vehicle">${t.save}</button>
@@ -346,7 +490,10 @@ class HaEnergyManagerPanel extends HTMLElement {
       </div>
       <h2>${t.wallboxes}</h2><div class="grid">${wallboxes}</div>
       ${unassigned}
-      <h2>${t.battery}</h2><div class="grid">${batteries}</div>
+      <div class="details-grid">
+        <section><h2>${t.battery}</h2><div class="grid">${batteries}</div></section>
+        <section><h2>${t.forecastTitle}</h2>${this._forecastCard(entry)}</section>
+      </div>
       <h2>${t.settings}</h2>
       <div class="card form">
         <label class="check"><input name="execution_enabled" type="checkbox" ${run.enabled ? "checked" : ""}> ${t.enabled}</label>
@@ -370,11 +517,12 @@ class HaEnergyManagerPanel extends HTMLElement {
       header h1 { flex: 1; }
       button.icon { padding: 8px; border-radius: 50%; background: transparent; color: inherit; line-height: 0; display: inline-flex; }
       button.icon:hover { background: rgba(255,255,255,.15); }
-      main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+      main { padding: 16px; width: min(100%, 1800px); box-sizing: border-box; margin: 0 auto; }
       h2 { margin: 24px 0 8px; font-size: 18px; font-weight: 500; }
       h3 { margin: 0 0 8px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
       h4 { margin: 12px 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+      .details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
       .card { background: var(--card-background-color, #fff); border-radius: var(--ha-card-border-radius, 12px); box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); padding: 16px; }
       .kv { display: flex; justify-content: space-between; padding: 2px 0; gap: 12px; }
       .kv b { font-weight: 500; text-align: right; word-break: break-word; }
@@ -389,6 +537,21 @@ class HaEnergyManagerPanel extends HTMLElement {
       label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--secondary-text-color); }
       label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-size: 14px; }
       input:not([type=checkbox]), select, textarea { padding: 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; }
+      .slider-row { display: flex; align-items: center; gap: 12px; }
+      .slider-row input[type=range] { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; accent-color: var(--primary-color); }
+      .slider-row output { min-width: 4em; color: var(--primary-text-color); text-align: right; }
+      .forecast-summary, .legend { display: flex; flex-wrap: wrap; gap: 16px; }
+      .forecast-summary { justify-content: space-between; margin-bottom: 12px; }
+      .legend { color: var(--secondary-text-color); font-size: 13px; margin-bottom: 4px; }
+      .legend span { display: inline-flex; align-items: center; gap: 5px; }
+      .legend i { width: 10px; height: 10px; border-radius: 50%; }
+      .load-key { background: var(--info-color, #3985a1); }
+      .pv-key { background: var(--warning-color, #dda323); }
+      .forecast svg { display: block; width: 100%; height: auto; overflow: visible; font: 11px var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+      .forecast svg text { fill: var(--secondary-text-color); }
+      .forecast svg .grid-line { stroke: var(--divider-color); stroke-width: 1; }
+      .forecast svg .load-bar { fill: var(--info-color, #3985a1); }
+      .forecast svg .pv-bar { fill: var(--warning-color, #dda323); }
       button { align-self: flex-start; padding: 8px 16px; border: 0; border-radius: 18px; background: var(--primary-color); color: var(--text-primary-color, #fff); cursor: pointer; font: inherit; }
       .item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--divider-color); }
       .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -402,6 +565,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
       .banner.error { background: var(--error-color, #db4437); color: #fff; }
       .banner.info { background: var(--success-color, #43a047); color: #fff; }
+      @media (max-width: 760px) { .details-grid { grid-template-columns: 1fr; } }
     </style>
     <header><ha-menu-button></ha-menu-button><h1>${t.title}</h1><button class="icon" data-action="toggle-settings" title="${this._view === "settings" ? this._l("back") : this._l("settings")}" aria-label="${this._l("settings")}"><ha-icon icon="${this._view === "settings" ? "mdi:close" : "mdi:cog"}"></ha-icon></button></header>
     <main>

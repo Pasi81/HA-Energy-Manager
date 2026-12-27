@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6
+
+- Added vehicle target SoC sliders and a responsive 24-hour consumption/PV forecast chart to the sidebar panel.
+- Expanded the panel layout for wider screens while preserving narrow-screen layouts.
+
 ## 0.4.5
 
 - Formatted overview power values consistently in kW.
