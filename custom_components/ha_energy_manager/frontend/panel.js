@@ -179,6 +179,14 @@ class HaEnergyManagerPanel extends HTMLElement {
         const output = slider.parentElement.querySelector("output");
         if (output) output.textContent = `${slider.value} %`;
         slider.dataset.unset = "false";
+        if (slider.name === "max_soc_percentage") {
+          const target = slider.closest(".form")?.querySelector('[name="target_soc_percentage"]');
+          if (target && Number(target.value) > Number(slider.value)) {
+            target.value = slider.value;
+            const targetOutput = target.parentElement.querySelector("output");
+            if (targetOutput) targetOutput.textContent = `${slider.value} %`;
+          }
+        }
       }
     });
   }
@@ -289,13 +297,17 @@ class HaEnergyManagerPanel extends HTMLElement {
             ? null
             : Number(field(name));
         const departure = field("departure_datetime");
+        const changes = this._normalizeVehicleSoC({
+          target_soc_percentage: number("target_soc_percentage"),
+          max_soc_percentage: number("max_soc_percentage"),
+        });
         await this._hass.callWS({
           type: "ha_energy_manager/update_vehicle",
           entry_id: entryId,
           vehicle_id: card.dataset.vehicle,
           changes: {
-            target_soc_percentage: number("target_soc_percentage"),
-            max_soc_percentage: number("max_soc_percentage"),
+            target_soc_percentage: changes.target_soc_percentage,
+            max_soc_percentage: changes.max_soc_percentage,
             departure_datetime: departure
               ? new Date(departure).toISOString()
               : null,
@@ -891,6 +903,15 @@ const EDITOR = {
     return `<label>${label}${star}${control}</label>`;
   },
 
+  _normalizeVehicleSoC(values) {
+    const target = Number(values.target_soc_percentage);
+    const maximum = Number(values.max_soc_percentage);
+    if (Number.isFinite(target) && Number.isFinite(maximum) && target > maximum) {
+      values.target_soc_percentage = maximum;
+    }
+    return values;
+  },
+
   _editorValues(kind, item) {
     if (!item) {
       if (kind === "vehicle") return {};
@@ -1060,7 +1081,8 @@ const EDITOR = {
       const values = this._collect(fields, form);
       dialog.values = { ...dialog.values, ...values };
       if (dialog.kind === "vehicle") {
-        await this._call("save_vehicle", { vehicle_id: dialog.id, vehicle: values });
+        const normalized = this._normalizeVehicleSoC(values);
+        await this._call("save_vehicle", { vehicle_id: dialog.id, vehicle: normalized });
       } else {
         if (dialog.kind === "fronius") Object.assign(values, { device_type: "battery", control_type: "fronius" });
         await this._call("save_device", { device_id: dialog.id, device: values });

@@ -69,6 +69,29 @@ def test_config_update_uses_raw_value_and_get_etag():
     assert write_request[2]["headers"] == {"If-Match": '"revision-1"'}
 
 
+def test_vehicle_goals_use_supported_config_patch():
+    session = _Session(_Response(200, {"ok": True}))
+    client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")
+
+    asyncio.run(
+        client.async_set_vehicle_goals(
+            "id3",
+            {"min_soc_percentage": 80, "max_soc_percentage": 90},
+        )
+    )
+
+    request = session.requests[0]
+    assert request[0] == "PUT"
+    assert request[1].endswith("/v1/config")
+    assert request[2]["json"] == {
+        "devices": {
+            "electric_vehicles": {
+                "id3": {"min_soc_percentage": 80, "max_soc_percentage": 90}
+            }
+        }
+    }
+
+
 def test_config_etag_conflict_is_reported_without_retry():
     session = _Session(_Response(412, {}))
     client = EOSClient(cast(aiohttp.ClientSession, session), "http://eos.local")

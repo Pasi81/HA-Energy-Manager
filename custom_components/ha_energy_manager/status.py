@@ -46,6 +46,7 @@ def build_status(
         )
         if vehicle is not None:
             assigned.add(vehicle.vehicle_id)
+        power_w = _power_w(hass, device.actual_power_entity_id)
         wallboxes.append(
             {
                 "device_id": device.device_id,
@@ -55,12 +56,24 @@ def build_status(
                     device.control_type is ControlType.DLM_CURRENT
                 ),
                 "healthy": _is_on(hass, device.dlm_health_entity_id),
-                "power_w": _power_w(hass, device.actual_power_entity_id),
+                "power_w": power_w,
                 "granted_current_a": _number(
                     hass, device.dlm_granted_current_entity_id
                 ),
                 "plan": _plan_rows(instructions, device.eos_resource_id, now),
-                "vehicle": _vehicle(hass, vehicle, instructions, now),
+                "vehicle": _vehicle(
+                    hass,
+                    vehicle,
+                    instructions,
+                    now,
+                    connected_override=(
+                        None
+                        if vehicle is None
+                        or vehicle.availability_entity_id is not None
+                        or power_w is None
+                        else power_w > 0
+                    ),
+                ),
             }
         )
 
@@ -140,13 +153,18 @@ def _vehicle(
     vehicle: VehicleConfig | None,
     instructions: tuple[EOSInstruction, ...],
     now: datetime,
+    connected_override: bool | None = None,
 ) -> dict[str, Any] | None:
     if vehicle is None:
         return None
     return {
         "vehicle_id": vehicle.vehicle_id,
         "name": vehicle.name,
-        "connected": _is_on(hass, vehicle.availability_entity_id),
+        "connected": (
+            connected_override
+            if connected_override is not None
+            else _is_on(hass, vehicle.availability_entity_id)
+        ),
         "soc_percentage": _number(hass, vehicle.soc_entity_id),
         "target_soc_percentage": vehicle.target_soc_percentage,
         "max_soc_percentage": vehicle.max_soc_percentage,

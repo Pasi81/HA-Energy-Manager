@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.10
+
+- Fixed maximum SoC changes reverting to 100% by synchronizing target and maximum SoC sliders.
+- Added wallbox-power fallback for vehicle connection status when no dedicated availability sensor is configured.
+- Added ID3 and Multivan availability sensor mappings for the HA panel.
+
 ## 0.4.9
 
 - Allow vehicle reassignment directly while execution is active, resetting affected DLM requests automatically.

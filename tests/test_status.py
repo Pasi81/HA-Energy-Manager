@@ -91,6 +91,7 @@ def test_wallbox_status_includes_vehicle_and_active_plan_row() -> None:
     assert box["vehicle_assignment_supported"] is True
     assert box["power_w"] == 4200
     assert box["vehicle"]["soc_percentage"] == 35
+    assert box["vehicle"]["connected"] is True
     assert [row["mode"] for row in box["vehicle"]["plan"]] == ["CHARGE", "IDLE"]
     assert [row["active"] for row in box["vehicle"]["plan"]] == [True, False]
     assert status["unassigned_vehicles"] == []
@@ -115,7 +116,11 @@ def test_status_normalizes_kilowatt_power_to_watts() -> None:
                     "name": "Garage",
                     "device_type": "wallbox",
                     "eos_resource_id": "wb-res",
-                    "control_type": "monitor_only",
+                    "control_type": "dlm_current",
+                    "control_entity_id": "number.wb_request",
+                    "dlm_health_entity_id": "binary_sensor.dlm_healthy",
+                    "dlm_granted_current_entity_id": "sensor.dlm_granted_current",
+                    "enabled": False,
                     "actual_power_entity_id": "sensor.wb_power",
                 }
             ],

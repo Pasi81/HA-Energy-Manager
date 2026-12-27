@@ -73,6 +73,18 @@ class EOSClient:
         )
         return payload
 
+    async def async_set_vehicle_goals(
+        self, vehicle_id: str, values: dict[str, object]
+    ) -> Any:
+        """Patch EOS electric-vehicle settings using the supported config payload."""
+        if not vehicle_id:
+            raise ValueError("EOS vehicle ID must not be empty")
+        return await self._async_request(
+            "PUT",
+            "/v1/config",
+            json={"devices": {"electric_vehicles": {vehicle_id: values}}},
+        )
+
     async def _async_request(self, method: str, endpoint: str, **kwargs: Any) -> Any:
         payload, _ = await self._async_request_with_headers(method, endpoint, **kwargs)
         return payload

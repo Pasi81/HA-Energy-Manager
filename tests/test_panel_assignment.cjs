@@ -79,6 +79,14 @@ test("a rejected change leaves the assignments unchanged", async () => {
   assert.match(panel._error, /nicht gewechselt/);
 });
 
+test("maximum soC clamps target soC before saving", () => {
+  const { panel } = setup();
+  assert.deepEqual(
+    panel._normalizeVehicleSoC({ target_soc_percentage: 100, max_soc_percentage: 90 }),
+    { target_soc_percentage: 90, max_soc_percentage: 90 },
+  );
+});
+
 test("unset maximum is displayed as 100 percent", () => {
   const { panel, entry } = setup();
   entry.wallboxes[0].vehicle.max_soc_percentage = null;

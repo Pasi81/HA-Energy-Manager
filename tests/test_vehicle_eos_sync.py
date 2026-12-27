@@ -8,10 +8,7 @@ import aiohttp
 import pytest
 
 from custom_components.ha_energy_manager.devices import ConfigurationError
-from custom_components.ha_energy_manager.eos.client import (
-    EOSClient,
-    EOSConfigConflict,
-)
+from custom_components.ha_energy_manager.eos.client import EOSClient
 from custom_components.ha_energy_manager.vehicles.eos_sync import (
     async_sync_vehicle_goals,
     build_managed_values,
@@ -56,40 +53,40 @@ def _sync(session, vehicle, previous=None):
     asyncio.run(async_sync_vehicle_goals(client, vehicle, previous, UTC))
 
 
-def test_conflict_rereads_and_keeps_concurrent_changes():
+def test_goal_sync_uses_supported_config_patch():
     session = _Session(
-        _Response(200, {"device_id": "car"}, '"old"'),
-        _Response(412, {}),
-        _Response(200, {"device_id": "car", "capacity_wh": 5}, '"new"'),
+        _Response(200, {"device_id": "car", "max_soc_percentage": 100}),
         _Response(200, {}),
-        _Response(
-            200, {"device_id": "car", "capacity_wh": 5, "min_soc_percentage": 80}
-        ),
+        _Response(200, {"device_id": "car", "min_soc_percentage": 80, "max_soc_percentage": 100}),
     )
 
     _sync(session, _vehicle())
 
-    put = [r for r in session.requests if r[0] == "PUT"]
-    assert [r[2]["headers"] for r in put] == [
-        {"If-Match": '"old"'},
-        {"If-Match": '"new"'},
-    ]
-    assert put[1][2]["json"] == {
-        "device_id": "car",
-        "capacity_wh": 5,
-        "min_soc_percentage": 80,
+    puts = [r for r in session.requests if r[0] == "PUT"]
+    assert len(puts) == 1
+    assert puts[0][1].endswith("/v1/config")
+    assert puts[0][2]["json"] == {
+        "devices": {"electric_vehicles": {"car": {"min_soc_percentage": 80}}}
     }
 
 
-def test_conflicts_stop_after_bounded_attempts():
+def test_max_soc_goal_uses_supported_config_patch():
     session = _Session(
-        *[r for _ in range(3) for r in (_Response(200, {}), _Response(412, {}))]
+        _Response(200, {"device_id": "car", "max_soc_percentage": 100}),
+        _Response(200, {}),
+        _Response(200, {"device_id": "car", "min_soc_percentage": 80, "max_soc_percentage": 90}),
     )
 
-    with pytest.raises(EOSConfigConflict):
-        _sync(session, _vehicle())
+    _sync(session, _vehicle(max_soc_percentage=90))
 
-    assert len(session.requests) == 6
+    put = [r for r in session.requests if r[0] == "PUT"][0]
+    assert put[2]["json"] == {
+        "devices": {
+            "electric_vehicles": {
+                "car": {"min_soc_percentage": 80, "max_soc_percentage": 90}
+            }
+        }
+    }
 
 
 def test_unchanged_values_are_verified_without_writing():

@@ -6,7 +6,7 @@ from datetime import datetime, tzinfo
 from typing import Any
 
 from ..devices import ConfigurationError
-from ..eos.client import EOSClient, EOSConfigConflict
+from ..eos.client import EOSClient
 from ..eos.models import InvalidEOSResponse
 from .models import VehicleConfig
 
@@ -79,11 +79,10 @@ async def async_sync_vehicle_goals(
     managed = build_managed_values(vehicle, previous)
 
     for attempt in range(_ATTEMPTS):
-        current, etag = await client.async_get_config_value(path)
+        current, _ = await client.async_get_config_value(path)
         if not isinstance(current, dict):
             raise InvalidEOSResponse("EOS vehicle configuration must be an object")
-        updated = {**current, **managed}
-        upper = updated.get("max_soc_percentage", _DEFAULT_MAX_SOC)
+        upper = managed.get("max_soc_percentage", current.get("max_soc_percentage", _DEFAULT_MAX_SOC))
         if isinstance(upper, bool) or not isinstance(upper, int | float):
             raise InvalidEOSResponse("EOS vehicle upper SoC limit is invalid")
         if managed["min_soc_percentage"] > upper:
@@ -91,14 +90,9 @@ async def async_sync_vehicle_goals(
                 f"Target {managed['min_soc_percentage']}% exceeds the EOS upper "
                 f"limit of {upper:g}%; set a higher maximum SoC"
             )
-        if updated == current:
+        if all(current.get(key) == expected for key, expected in managed.items()):
             break
-        try:
-            await client.async_set_config_value(path, updated, etag)
-        except EOSConfigConflict:
-            if attempt == _ATTEMPTS - 1:
-                raise
-            continue
+        await client.async_set_vehicle_goals(vehicle.vehicle_id, managed)
         break
 
     stored, _ = await client.async_get_config_value(path)
