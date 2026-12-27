@@ -88,6 +88,7 @@ def test_wallbox_status_includes_vehicle_and_active_plan_row() -> None:
     status = build_status(hass, entry, coordinator)
 
     box = status["wallboxes"][0]
+    assert box["vehicle_assignment_supported"] is True
     assert box["power_w"] == 4200
     assert box["vehicle"]["soc_percentage"] == 35
     assert [row["mode"] for row in box["vehicle"]["plan"]] == ["CHARGE", "IDLE"]

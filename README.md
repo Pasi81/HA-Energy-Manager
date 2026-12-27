@@ -108,7 +108,14 @@ vehicle (state of charge, target, departure and plan), the home battery with its
 plan, and PV power/forecast from optional sensors. Administrators can edit a
 vehicle's target and maximum SoC with sliders and departure (verified in EOS
 before saving), switch execution and dry-run, and choose the PV sensors. The
-overview includes a responsive 24-hour bar chart for consumption and PV yield
+vehicle dropdown on each DLM wallbox assigns an existing vehicle or removes its
+assignment. Selecting a vehicle assigned elsewhere moves it; the previously
+assigned vehicle becomes unassigned. Before changing an assignment, disable
+Energy Manager execution and set the DLM requested current to 0 A on every
+affected wallbox. This does not confirm that charging has physically stopped.
+The integration reloads after saving; it does not replay instructions from
+before the reload, so a new EOS plan may be required. The overview includes a
+responsive 24-hour bar chart for consumption and PV yield
 when an hourly EOS forecast sensor exposes `prediction.data` and `valid_until`
 attributes; stale or incomplete forecasts are identified instead of graphed.
 Saving reloads the integration. The gear icon next to the heading opens the

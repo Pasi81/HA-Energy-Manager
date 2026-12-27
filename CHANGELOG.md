@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.8
+
+- Added an administrator vehicle-assignment dropdown to each DLM wallbox.
+- Require disabled execution and zero DLM current requests before reassignment.
+
 ## 0.4.7
 
 - Added a slider for setting each vehicle's maximum SoC.

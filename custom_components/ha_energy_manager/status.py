@@ -18,7 +18,7 @@ from .const import (
     CONF_VEHICLES,
 )
 from .coordinator import EOSCoordinator
-from .devices.models import ConfigurationError, DeviceConfig, DeviceType
+from .devices.models import ConfigurationError, ControlType, DeviceConfig, DeviceType
 from .eos.models import EOSInstruction
 from .vehicles.models import VehicleConfig
 
@@ -51,6 +51,9 @@ def build_status(
                 "device_id": device.device_id,
                 "name": device.name,
                 "enabled": device.enabled,
+                "vehicle_assignment_supported": (
+                    device.control_type is ControlType.DLM_CURRENT
+                ),
                 "healthy": _is_on(hass, device.dlm_health_entity_id),
                 "power_w": _power_w(hass, device.actual_power_entity_id),
                 "granted_current_a": _number(

@@ -64,6 +64,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_delete_device)
     websocket_api.async_register_command(hass, ws_save_vehicle)
     websocket_api.async_register_command(hass, ws_delete_vehicle)
+    websocket_api.async_register_command(hass, ws_assign_wallbox_vehicle)
     websocket_api.async_register_command(hass, ws_update_connection)
 
 
@@ -328,6 +329,106 @@ def _configured_vehicles(entry: ConfigEntry) -> list[VehicleConfig]:
         VehicleConfig.from_mapping(item)
         for item in entry.options.get(CONF_VEHICLES, [])
     ]
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/assign_wallbox_vehicle",
+        "entry_id": str,
+        "device_id": str,
+        "vehicle_id": str,
+        "expected_vehicle_id": str,
+        "expected_source_device_id": str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_assign_wallbox_vehicle(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Assign one vehicle atomically, without retaining live charging requests."""
+    entry = _entry(hass, connection, msg)
+    if entry is None:
+        return
+    devices = _configured_devices(entry)
+    vehicles = _configured_vehicles(entry)
+    box = next((d for d in devices if d.device_id == msg["device_id"]), None)
+    if (
+        box is None
+        or box.device_type is not DeviceType.WALLBOX
+        or box.control_type is not ControlType.DLM_CURRENT
+    ):
+        connection.send_error(msg["id"], "not_found", "Unknown DLM wallbox")
+        return
+    current = next(
+        (v for v in vehicles if v.charger_device_id == box.device_id), None
+    )
+    vehicle_id = msg["vehicle_id"]
+    selected = next((v for v in vehicles if v.vehicle_id == vehicle_id), None)
+    if vehicle_id and selected is None:
+        connection.send_error(msg["id"], "not_found", "Unknown vehicle")
+        return
+    if (current.vehicle_id if current else "") != msg["expected_vehicle_id"] or (
+        (selected.charger_device_id or "") if selected else ""
+    ) != msg["expected_source_device_id"]:
+        connection.send_error(
+            msg["id"], "assignment_changed", "Assignment changed; refresh and retry"
+        )
+        return
+    if (current.vehicle_id if current else "") == vehicle_id:
+        connection.send_result(msg["id"], {})
+        return
+
+    executor = entry.runtime_data.executor
+    if entry.options.get(CONF_EXECUTION_ENABLED) is True or (
+        executor is not None and executor.execution_enabled
+    ):
+        connection.send_error(
+            msg["id"],
+            "execution_enabled",
+            "Disable Energy Manager execution before changing the assignment",
+        )
+        return
+    affected = {box.device_id}
+    if selected and selected.charger_device_id:
+        affected.add(selected.charger_device_id)
+    for device in devices:
+        if device.device_id not in affected:
+            continue
+        if device.control_entity_id is None:
+            if not device.enabled:
+                continue
+            connection.send_error(
+                msg["id"], "request_unavailable", "DLM current request is unavailable"
+            )
+            return
+        state = hass.states.get(device.control_entity_id)
+        try:
+            stopped = (
+                state is not None
+                and state.attributes.get("unit_of_measurement") == "A"
+                and float(state.state) == 0
+            )
+        except (TypeError, ValueError):
+            stopped = False
+        if not stopped:
+            connection.send_error(
+                msg["id"],
+                "request_active",
+                f"Set the DLM current request for {device.name} to 0 A first",
+            )
+            return
+
+    assigned = []
+    for vehicle in vehicles:
+        data = asdict_vehicle(vehicle)
+        if vehicle.vehicle_id == vehicle_id:
+            data["charger_device_id"] = box.device_id
+        elif vehicle.charger_device_id == box.device_id:
+            data["charger_device_id"] = None
+        assigned.append(data)
+    _save_options(hass, entry, {CONF_VEHICLES: assigned})
+    connection.send_result(msg["id"], {})
 
 
 @websocket_api.websocket_command(

@@ -19,7 +19,13 @@ const TEXT = {
     wallboxes: "Ladepunkte",
     noWallboxes: "Keine Wallbox konfiguriert.",
     noVehicle: "Kein Auto zugeordnet",
+    noVehicleOption: "Kein Fahrzeug",
     vehicle: "Fahrzeug",
+    assignedTo: "zugeordnet: ",
+    assignSafety: "Zum Wechseln Ausführung deaktivieren und DLM-Ladewünsche der betroffenen Wallboxen auf 0 A setzen.",
+    assignExecution: "Bitte zuerst die Energy-Manager-Ausführung deaktivieren.",
+    assignRequest: "Bitte zuerst die DLM-Ladewünsche der betroffenen Wallboxen auf 0 A setzen.",
+    assignChanged: "Die Zuordnung wurde geändert. Bitte aktualisieren und erneut versuchen.",
     otherVehicles: "Nicht zugeordnete Fahrzeuge",
     plugged: "Angesteckt",
     unplugged: "Nicht angesteckt",
@@ -75,7 +81,13 @@ const TEXT = {
     wallboxes: "Charge points",
     noWallboxes: "No wallbox configured.",
     noVehicle: "No vehicle assigned",
+    noVehicleOption: "No vehicle",
     vehicle: "Vehicle",
+    assignedTo: "assigned to: ",
+    assignSafety: "To change an assignment, disable execution and set the affected DLM current requests to 0 A.",
+    assignExecution: "Disable Energy Manager execution first.",
+    assignRequest: "Set the affected DLM current requests to 0 A first.",
+    assignChanged: "The assignment changed. Refresh and try again.",
     otherVehicles: "Unassigned vehicles",
     plugged: "Plugged in",
     unplugged: "Not plugged in",
@@ -130,6 +142,8 @@ class HaEnergyManagerPanel extends HTMLElement {
     this._message = null;
     this._timer = null;
     this._loading = false;
+    this._assigning = false;
+    this._assignmentVersion = 0;
     this._view = "status";
     this._dialog = null;
     this._editConfig = null;
@@ -155,6 +169,8 @@ class HaEnergyManagerPanel extends HTMLElement {
       if (event.target.matches("[data-entry-picker]")) {
         this._entryId = event.target.value;
         this._loadConfig();
+      } else if (event.target.matches("[data-assign-vehicle]")) {
+        this._assignVehicle(event.target);
       }
     });
     this.shadowRoot.addEventListener("input", (event) => {
@@ -180,19 +196,82 @@ class HaEnergyManagerPanel extends HTMLElement {
   }
 
   async _refresh() {
-    if (!this._hass || this._loading || this._view === "settings") return;
+    if (!this._hass || this._loading || this._assigning || this._view === "settings") return;
     if (this.shadowRoot.activeElement?.matches?.("input, select")) return;
     this._loading = true;
+    const assignmentVersion = this._assignmentVersion;
     try {
       const result = await this._hass.callWS({ type: "ha_energy_manager/status" });
+      if (assignmentVersion !== this._assignmentVersion) return;
       this._entries = result.entries;
       this._error = null;
     } catch (err) {
+      if (assignmentVersion !== this._assignmentVersion) return;
       this._error = err.message || String(err);
     } finally {
       this._loading = false;
     }
     this._render();
+  }
+
+  async _assignVehicle(select) {
+    if (this._assigning) return;
+    const entryId = select.closest("[data-entry]").dataset.entry;
+    const entry = this._entries.find((item) => item.entry_id === entryId);
+    const box = entry?.wallboxes.find((item) => item.device_id === select.dataset.assignVehicle);
+    if (!box) return;
+    const vehicles = [
+      ...entry.wallboxes.flatMap((item) => item.vehicle ? [item.vehicle] : []),
+      ...entry.unassigned_vehicles,
+    ];
+    const selected = vehicles.find((vehicle) => vehicle.vehicle_id === select.value);
+    this._assigning = true;
+    this._assignmentVersion += 1;
+    select.disabled = true;
+    try {
+      await this._hass.callWS({
+        type: "ha_energy_manager/assign_wallbox_vehicle",
+        entry_id: entryId,
+        device_id: box.device_id,
+        vehicle_id: select.value,
+        expected_vehicle_id: box.vehicle?.vehicle_id ?? "",
+        expected_source_device_id: selected?.charger_device_id ?? "",
+      });
+      if (box.vehicle && box.vehicle !== selected) {
+        box.vehicle.charger_device_id = null;
+        entry.unassigned_vehicles.push(box.vehicle);
+      }
+      if (selected) {
+        for (const other of entry.wallboxes) {
+          if (other !== box && other.vehicle?.vehicle_id === selected.vehicle_id) {
+            other.vehicle = null;
+          }
+        }
+        entry.unassigned_vehicles = entry.unassigned_vehicles.filter(
+          (vehicle) => vehicle.vehicle_id !== selected.vehicle_id,
+        );
+        selected.charger_device_id = box.device_id;
+      }
+      box.vehicle = selected ?? null;
+      this._message = this._t.saved;
+      this._error = null;
+    } catch (err) {
+      const messages = {
+        execution_enabled: this._t.assignExecution,
+        request_active: this._t.assignRequest,
+        request_unavailable: this._t.assignRequest,
+        assignment_changed: this._t.assignChanged,
+      };
+      this._error = messages[err.code] || err.message || String(err);
+      this._message = null;
+    } finally {
+      this._assigning = false;
+      this._render();
+    }
+    setTimeout(() => {
+      this._message = null;
+      this._refresh();
+    }, 2500);
   }
 
   async _onClick(event) {
@@ -446,6 +525,10 @@ class HaEnergyManagerPanel extends HTMLElement {
       .filter((id) => id.startsWith("sensor."))
       .sort();
     const options = sensors.map((id) => `<option value="${esc(id)}">`).join("");
+    const vehicles = [
+      ...entry.wallboxes.flatMap((box) => box.vehicle ? [box.vehicle] : []),
+      ...entry.unassigned_vehicles,
+    ];
     const wallboxes = entry.wallboxes.length
       ? entry.wallboxes
           .map(
@@ -453,6 +536,17 @@ class HaEnergyManagerPanel extends HTMLElement {
               <span class="chip ${box.healthy ? "ok" : ""}">${box.healthy === null ? "–" : box.healthy ? t.healthy : t.unhealthy}</span></h3>
               <div class="kv"><span>${t.power}</span><b>${this._fmtKw(box.power_w)}</b></div>
               <div class="kv"><span>${t.current}</span><b>${this._fmt(box.granted_current_a, "A", 1)}</b></div>
+              ${box.vehicle_assignment_supported ? `<label class="assignment">${t.vehicle}
+                <select data-assign-vehicle="${esc(box.device_id)}" ${this._hass.user?.is_admin ? "" : "disabled"}>
+                  <option value="">${t.noVehicleOption}</option>
+                  ${vehicles.map((vehicle) => {
+                    const assigned = entry.wallboxes.find((item) => item.device_id === vehicle.charger_device_id);
+                    const suffix = assigned && assigned !== box ? ` (${t.assignedTo}${assigned.name})` : "";
+                    return `<option value="${esc(vehicle.vehicle_id)}" ${box.vehicle?.vehicle_id === vehicle.vehicle_id ? "selected" : ""}>${esc(vehicle.name + suffix)}</option>`;
+                  }).join("")}
+                </select>
+                <span class="muted">${t.assignSafety}</span>
+              </label>` : ""}
               ${this._vehicleCard(box.vehicle)}
               <h4>${t.plan}</h4>${this._planTable(box.plan)}</div>`,
           )
@@ -542,6 +636,7 @@ class HaEnergyManagerPanel extends HTMLElement {
       tr.active td { font-weight: 600; }
       .form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
       label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--secondary-text-color); }
+      label.assignment { margin-top: 12px; }
       label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-size: 14px; }
       input:not([type=checkbox]), select, textarea { padding: 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); font: inherit; }
       .slider-row { display: flex; align-items: center; gap: 12px; }
