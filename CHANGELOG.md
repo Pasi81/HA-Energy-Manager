@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.7
+
+- Added a slider for setting each vehicle's maximum SoC.
+
 ## 0.4.6
 
 - Added vehicle target SoC sliders and a responsive 24-hour consumption/PV forecast chart to the sidebar panel.

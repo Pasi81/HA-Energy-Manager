@@ -159,7 +159,11 @@ class HaEnergyManagerPanel extends HTMLElement {
     });
     this.shadowRoot.addEventListener("input", (event) => {
       const slider = event.target;
-      if (slider.matches('input[type="range"][name="target_soc_percentage"]')) {
+      if (
+        slider.matches(
+          'input[type="range"][name="target_soc_percentage"], input[type="range"][name="max_soc_percentage"]',
+        )
+      ) {
         const output = slider.parentElement.querySelector("output");
         if (output) output.textContent = `${slider.value} %`;
       }
@@ -419,13 +423,16 @@ class HaEnergyManagerPanel extends HTMLElement {
     const target = Number.isFinite(Number(vehicle.target_soc_percentage))
       ? Number(vehicle.target_soc_percentage)
       : 0;
+    const maximum = Number.isFinite(Number(vehicle.max_soc_percentage))
+      ? Number(vehicle.max_soc_percentage)
+      : 100;
     return `<div class="vehicle" data-vehicle="${esc(vehicle.vehicle_id)}">
       <h4>${esc(vehicle.name)}
         <span class="chip ${vehicle.connected ? "ok" : ""}">${vehicle.connected === null ? "–" : vehicle.connected ? t.plugged : t.unplugged}</span></h4>
       <div class="kv"><span>${t.soc}</span><b>${this._fmt(vehicle.soc_percentage, "%")}</b></div>
       <div class="form">
         <label>${t.target}<div class="slider-row"><input name="target_soc_percentage" type="range" min="0" max="100" step="1" value="${target}"><output>${target} %</output></div></label>
-        <label>${t.max}<input name="max_soc_percentage" type="number" min="0" max="100" step="1" value="${vehicle.max_soc_percentage ?? ""}"></label>
+        <label>${t.max}<div class="slider-row"><input name="max_soc_percentage" type="range" min="0" max="100" step="1" value="${maximum}"><output>${maximum} %</output></div></label>
         <label>${t.departure}<input name="departure_datetime" type="datetime-local" value="${this._localInput(vehicle.departure_datetime)}"></label>
         <button data-action="vehicle">${t.save}</button>
       </div>
